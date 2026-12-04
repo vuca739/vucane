@@ -172,11 +172,13 @@ private final class LiveChatMessageCell: UITableViewCell {
         contentLabel.numberOfLines = 0
         contentLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(contentLabel)
+        let label = contentLabel
+        let host = contentView
         NSLayoutConstraint.activate([
-            contentLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
-            contentLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
-            contentLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            contentLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16)
+            label.topAnchor.constraint(equalTo: host.topAnchor, constant: 4),
+            label.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -4),
+            label.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 16),
+            label.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -16)
         ])
     }
 
@@ -189,29 +191,26 @@ private final class LiveChatMessageCell: UITableViewCell {
         let theme = ThemeManager.shared
         let text = NSMutableAttributedString()
         if let badge = item.badgeText {
-            text.append(NSAttributedString(
-                string: "\(badge) ",
-                attributes: [
-                    .foregroundColor: theme.accent,
-                    .font: UIFont.boldSystemFont(ofSize: 12)
-                ]
-            ))
+            text.append(styled("\(badge) ", theme.accent, .boldSystemFont(ofSize: 12)))
         }
-        text.append(NSAttributedString(
-            string: "\(item.author)  ",
-            attributes: [
-                .foregroundColor: item.isMemberOrMod
-                    ? theme.accent : theme.secondaryText,
-                .font: UIFont.systemFont(ofSize: 13, weight: .semibold)
-            ]
+        let authorColor = item.isMemberOrMod ? theme.accent : theme.secondaryText
+        text.append(styled(
+            "\(item.author)  ",
+            authorColor,
+            .systemFont(ofSize: 13, weight: .semibold)
         ))
-        text.append(NSAttributedString(
-            string: item.message,
-            attributes: [
-                .foregroundColor: theme.primaryText,
-                .font: UIFont.systemFont(ofSize: 14)
-            ]
+        text.append(styled(
+            item.message, theme.primaryText, .systemFont(ofSize: 14)
         ))
         contentLabel.attributedText = text
+    }
+
+    private func styled(
+        _ string: String, _ color: UIColor, _ font: UIFont
+    ) -> NSAttributedString {
+        NSAttributedString(
+            string: string,
+            attributes: [.foregroundColor: color, .font: font]
+        )
     }
 }

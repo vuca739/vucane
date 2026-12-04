@@ -22,10 +22,6 @@ final class LiveChatService {
         self.client = client
     }
 
-    deinit {
-        stop()
-    }
-
     func startPolling(
         initialContinuation: String,
         onMessages: @escaping ([LiveChatMessage]) -> Void,
@@ -76,37 +72,49 @@ final class LiveChatService {
         continuation: String,
         failures: Int
     ) {
-        let gen = generation
         switch result {
         case .success(let batch):
-            if !batch.messages.isEmpty {
-                onMessages?(batch.messages)
-            }
-            guard gen == generation else {
-                return
-            }
-            guard let next = batch.nextContinuation, !next.isEmpty else {
-                let ended = onEnded
-                stop()
-                ended?()
-                return
-            }
-            let delay = min(max(batch.pollIntervalSeconds, 1), Self.maxInterval)
-            schedule(after: delay) { [weak self] in
-                self?.poll(next, generation: gen, failures: 0)
-            }
+            handleSuccess(batch)
         case .failure:
-            guard failures < Self.maxFailures else {
-                let failed = onFailed
-                stop()
-                failed?()
-                return
-            }
-            // Same token again: a dropped connection loses nothing.
-            schedule(after: 2) { [weak self] in
-                self?.poll(continuation, generation: gen, failures: failures + 1)
-            }
+            handleFailure(continuation: continuation, failures: failures)
         }
+    }
+
+    private func handleSuccess(_ batch: LiveChatBatch) {
+        let gen = generation
+        if !batch.messages.isEmpty {
+            onMessages?(batch.messages)
+        }
+        guard gen == generation else {
+            return
+        }
+        guard let next = batch.nextContinuation, !next.isEmpty else {
+            finish(onEnded)
+            return
+        }
+        let delay = min(max(batch.pollIntervalSeconds, 1), Self.maxInterval)
+        schedule(after: delay) { [weak self] in
+            self?.poll(next, generation: gen, failures: 0)
+        }
+    }
+
+    private func handleFailure(continuation: String, failures: Int) {
+        guard failures < Self.maxFailures else {
+            finish(onFailed)
+            return
+        }
+        let gen = generation
+        // Same token again: a dropped connection loses nothing.
+        schedule(after: 2) { [weak self] in
+            self?.poll(continuation, generation: gen, failures: failures + 1)
+        }
+    }
+
+    /// Stops, then tells the owner why — in that order, so a callback that
+    /// starts a new poll is not torn down by the stop.
+    private func finish(_ callback: (() -> Void)?) {
+        stop()
+        callback?()
     }
 
     private func schedule(after delay: TimeInterval, _ work: @escaping () -> Void) {

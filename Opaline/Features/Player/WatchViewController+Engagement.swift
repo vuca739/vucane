@@ -86,7 +86,11 @@ extension WatchViewController {
         sidebarContainer.backgroundColor = theme.background
         applyThemeToText(theme)
         applyThemeToComments(theme)
-        for btn in [likeButton, dislikeButton, shareButton, saveButton, downloadButton, liveChatButton] {
+        let actionButtons = [
+            likeButton, dislikeButton, shareButton, saveButton,
+            downloadButton, liveChatButton
+        ]
+        for btn in actionButtons {
             btn.tintColor = theme.primaryText
         }
         playerContainer.backgroundColor = .black
