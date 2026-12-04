@@ -65,8 +65,10 @@ extension InnertubeClient {
 extension InnertubeClient {
     static func parseLiveChatEntry(_ json: [String: Any]) -> LiveChatEntry? {
         let renderer = json.digDict(
-            "contents", "twoColumnWatchNextResults",
-            "conversationBar", "liveChatRenderer"
+            "contents",
+            "twoColumnWatchNextResults",
+            "conversationBar",
+            "liveChatRenderer"
         )
         // A replay is read through another endpoint; not handled here.
         guard let renderer, renderer["isReplay"] as? Bool != true else {
