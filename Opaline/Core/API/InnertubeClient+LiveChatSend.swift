@@ -4,18 +4,41 @@ import Foundation
 
 extension InnertubeClient {
     static func parseLiveChatSendParams(_ root: [String: Any]) -> String? {
-        let params = root.digString(
-            "continuationContents",
-            "liveChatContinuation",
-            "actionPanel",
-            "liveChatMessageInputRenderer",
-            "sendButton",
-            "buttonRenderer",
-            "serviceEndpoint",
-            "sendLiveChatMessageEndpoint",
-            "params"
-        )
+        let params = findSendEndpointParams(in: root, depth: 0)
         return params?.isEmpty == false ? params : nil
+    }
+
+    /// The send button's address can sit under `actionPanel` or elsewhere
+    /// depending on the client, so look for the endpoint itself.
+    private static func findSendEndpointParams(in value: Any, depth: Int) -> String? {
+        guard depth < 14 else {
+            return nil
+        }
+        if let dict = value as? [String: Any] {
+            if let endpoint = dict["sendLiveChatMessageEndpoint"] as? [String: Any],
+               let params = endpoint["params"] as? String {
+                return params
+            }
+            for child in dict.values {
+                if let found = findSendEndpointParams(in: child, depth: depth + 1) {
+                    return found
+                }
+            }
+        } else if let array = value as? [Any] {
+            for child in array {
+                if let found = findSendEndpointParams(in: child, depth: depth + 1) {
+                    return found
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func describeChatContinuation(_ root: [String: Any]) -> String {
+        let live = root.digDict("continuationContents", "liveChatContinuation")
+        let keys = live?.keys.sorted() ?? []
+        let panel = live?.digDict("actionPanel")?.keys.sorted() ?? []
+        return "continuation keys=\(keys) actionPanel=\(panel)"
     }
 
     /// The account's token is a television's, so the request has to name a
@@ -56,8 +79,8 @@ extension InnertubeClient {
                 ) { json -> String? in
                     let params = Self.parseLiveChatSendParams(json)
                     if params == nil {
-                        let keys = json.keys.sorted()
-                        AppLog.innertube("liveChatSendParams: no params, keys=\(keys)")
+                        let info = Self.describeChatContinuation(json)
+                        AppLog.innertube("liveChatSendParams: no params, \(info)")
                     }
                     return params
                 } completion: { completion($0) }
