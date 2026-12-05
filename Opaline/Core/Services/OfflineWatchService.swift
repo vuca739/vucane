@@ -58,6 +58,32 @@ final class OfflineWatchService: WatchService {
         )
     }
 
+    func fetchLiveChatSendParams(
+        continuation: String,
+        cancellationToken: CancellationToken?,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        inner.fetchLiveChatSendParams(
+            continuation: continuation,
+            cancellationToken: cancellationToken,
+            completion: completion
+        )
+    }
+
+    func sendLiveChatMessage(
+        params: String,
+        text: String,
+        cancellationToken: CancellationToken?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        inner.sendLiveChatMessage(
+            params: params,
+            text: text,
+            cancellationToken: cancellationToken,
+            completion: completion
+        )
+    }
+
     // A queue only exists over the network, so both go straight through.
 
     func fetchQueuePage(

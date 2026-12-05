@@ -29,6 +29,7 @@ extension WatchViewController {
     func startLiveChatIfAvailable(for video: Video) {
         stopLiveChat()
         guard video.isLive || initialVideo.isLive else {
+            AppLog.player("liveChat: \(video.id) is not marked live, skipped")
             return
         }
         let videoId = video.id
@@ -38,16 +39,30 @@ extension WatchViewController {
             videoId: videoId, cancellationToken: token
         ) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self,
-                      !token.isCancelled,
-                      self.initialVideo.id == videoId,
-                      case .success(let continuation) = result,
-                      let continuation, !continuation.isEmpty
-                else {
+                guard !token.isCancelled else {
                     return
                 }
-                self.beginLiveChat(continuation: continuation)
+                self?.handleLiveChatLookup(result, videoId: videoId)
             }
+        }
+    }
+
+    private func handleLiveChatLookup(
+        _ result: Result<String?, Error>,
+        videoId: String
+    ) {
+        guard initialVideo.id == videoId else {
+            return
+        }
+        switch result {
+        case .failure(let error):
+            AppLog.player("liveChat: lookup failed for \(videoId): \(error)")
+        case .success(let continuation):
+            guard let continuation, !continuation.isEmpty else {
+                AppLog.player("liveChat: no chat found for \(videoId)")
+                return
+            }
+            beginLiveChat(continuation: continuation)
         }
     }
 
@@ -56,6 +71,7 @@ extension WatchViewController {
         liveChatPanel.applyTheme(ThemeManager.shared)
         liveChatPanel.setStatus("player.livechat.connecting".localized)
         liveChatActionItem?.isHidden = false
+        prepareLiveChatSending(continuation: continuation)
         liveChatService.startPolling(
             initialContinuation: continuation,
             onMessages: { [weak self] messages in
@@ -77,6 +93,10 @@ extension WatchViewController {
         liveChatToken?.cancel()
         liveChatToken = nil
         liveChatService.stop()
+        liveChatSendToken?.cancel()
+        liveChatSendToken = nil
+        liveChatSendParams = nil
+        liveChatPanel.setComposeAvailable(false)
         liveChatPanel.reset()
         liveChatActionItem?.isHidden = true
         if presentedSheet == .liveChat {

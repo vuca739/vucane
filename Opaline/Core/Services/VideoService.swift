@@ -209,6 +209,17 @@ protocol WatchService: AnyObject {
         cancellationToken: CancellationToken?,
         completion: @escaping (Result<LiveChatBatch, Error>) -> Void
     )
+    func fetchLiveChatSendParams(
+        continuation: String,
+        cancellationToken: CancellationToken?,
+        completion: @escaping (Result<String, Error>) -> Void
+    )
+    func sendLiveChatMessage(
+        params: String,
+        text: String,
+        cancellationToken: CancellationToken?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    )
     func fetchWatchtimeURLs(
         videoId: String,
         completion: @escaping (WatchtimeURLs?) -> Void

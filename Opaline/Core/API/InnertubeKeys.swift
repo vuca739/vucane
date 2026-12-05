@@ -100,6 +100,7 @@ enum InnertubeEndpoint {
     static let search     = "/search"
     static let player     = "/player"
     static let next       = "/next"
+    static let liveChatSend = "/live_chat/send_message"
     static let accountList = "/account/accounts_list"
     static let subscribe  = "/subscription/subscribe"
     static let unsubscribe = "/subscription/unsubscribe"

@@ -79,6 +79,23 @@ extension WatchService {
     ) {
         completion(.failure(APIError.notReady))
     }
+
+    func fetchLiveChatSendParams(
+        continuation: String,
+        cancellationToken: CancellationToken?,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        completion(.failure(APIError.notReady))
+    }
+
+    func sendLiveChatMessage(
+        params: String,
+        text: String,
+        cancellationToken: CancellationToken?,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        completion(.failure(APIError.notReady))
+    }
 }
 
 extension EngagementService {

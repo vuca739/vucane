@@ -15,7 +15,11 @@ final class LiveChatPanelController: NSObject {
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let toggleButton = UIButton(type: .system)
     private var messages: [LiveChatMessage] = []
+    private let composeButton = UIButton(type: .system)
     private var isAutoScrollEnabled = true
+
+    /// Set by the owner; called when the viewer taps "Message".
+    var onCompose: (() -> Void)?
 
     override init() {
         sheet = PlayerSheetView(list: tableView)
@@ -29,7 +33,13 @@ final class LiveChatPanelController: NSObject {
     func applyTheme(_ theme: ThemeManager) {
         sheet.applyTheme(theme)
         toggleButton.setTitleColor(theme.accent, for: .normal)
+        composeButton.setTitleColor(theme.accent, for: .normal)
         tableView.reloadData()
+    }
+
+    /// The "Message" button shows only once the chat is known to accept posts.
+    func setComposeAvailable(_ available: Bool) {
+        composeButton.isHidden = !available
     }
 
     func setStatus(_ text: String) {
@@ -78,8 +88,19 @@ final class LiveChatPanelController: NSObject {
         toggleButton.addTarget(
             self, action: #selector(toggleTapped), for: .touchUpInside
         )
-        sheet.setHeaderButtons([toggleButton])
+        composeButton.setTitle("player.livechat.compose".localized, for: .normal)
+        composeButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        composeButton.addTarget(
+            self, action: #selector(composeTapped), for: .touchUpInside
+        )
+        composeButton.isHidden = true
+        sheet.setHeaderButtons([composeButton, toggleButton])
         setAutoScroll(true)
+    }
+
+    @objc
+    private func composeTapped() {
+        onCompose?()
     }
 
     @objc

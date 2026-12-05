@@ -604,3 +604,8 @@
 "player.livechat.failed" = "Live chat disconnected";
 "player.livechat.autoscroll.on" = "Auto-scroll: On";
 "player.livechat.autoscroll.off" = "Auto-scroll: Off";
+"player.livechat.compose" = "Message";
+"player.livechat.compose.title" = "Send a chat message";
+"player.livechat.compose.placeholder" = "Say something…";
+"player.livechat.compose.send" = "Send";
+"player.livechat.sendFailed" = "Couldn't send the message";

@@ -103,6 +103,8 @@ final class WatchViewController: UIViewController {
     let liveChatButton = UIButton(type: .system)
     var liveChatActionItem: UIView?
     var liveChatToken: CancellationToken?
+    var liveChatSendToken: CancellationToken?
+    var liveChatSendParams: String?
 
     // MARK: - UI Elements
 

@@ -9,7 +9,7 @@ struct LiveChatEntry {
 // MARK: - Live chat requests
 
 extension InnertubeClient {
-    private var liveChatHeaders: [String: String] {
+    var liveChatHeaders: [String: String] {
         [
             HTTPHeader.contentType: HTTPHeaderValue.contentTypeJSON,
             HTTPHeader.xYoutubeClientName:
@@ -64,20 +64,77 @@ extension InnertubeClient {
 
 extension InnertubeClient {
     static func parseLiveChatEntry(_ json: [String: Any]) -> LiveChatEntry? {
-        let renderer = json.digDict(
+        let direct = json.digDict(
             "contents",
             "twoColumnWatchNextResults",
             "conversationBar",
             "liveChatRenderer"
         )
-        // A replay is read through another endpoint; not handled here.
-        guard let renderer, renderer["isReplay"] as? Bool != true else {
+        guard let renderer = direct ?? findLiveChatRenderer(in: json) else {
+            AppLog.innertube(
+                "liveChatEntry: no liveChatRenderer, keys \(json.keys.sorted())"
+            )
             return LiveChatEntry(continuation: nil)
         }
-        let token = renderer.digString(
-            "continuations", 0, "reloadContinuationData", "continuation"
-        )
+        // A replay is read through another endpoint; not handled here.
+        guard renderer["isReplay"] as? Bool != true else {
+            AppLog.innertube("liveChatEntry: the chat is a replay")
+            return LiveChatEntry(continuation: nil)
+        }
+        let token = liveChatEntryToken(in: renderer)
+        let state = token == nil ? "missing" : "found"
+        AppLog.innertube("liveChatEntry: token \(state)")
         return LiveChatEntry(continuation: token)
+    }
+
+    /// The token that opens the chat, whichever kind the server sent.
+    private static func liveChatEntryToken(
+        in renderer: [String: Any]
+    ) -> String? {
+        let items = renderer["continuations"] as? [[String: Any]] ?? []
+        let keys = [
+            "reloadContinuationData",
+            "timedContinuationData",
+            "invalidationContinuationData"
+        ]
+        for item in items {
+            for key in keys {
+                let data = item[key] as? [String: Any]
+                if let token = data?["continuation"] as? String,
+                   !token.isEmpty {
+                    return token
+                }
+            }
+        }
+        return nil
+    }
+
+    /// A bounded search for the chat, for when YouTube moves it out of
+    /// `conversationBar`.
+    private static func findLiveChatRenderer(
+        in node: Any,
+        depth: Int = 0
+    ) -> [String: Any]? {
+        guard depth < 8 else {
+            return nil
+        }
+        let children: [Any]
+        if let dict = node as? [String: Any] {
+            if let found = dict["liveChatRenderer"] as? [String: Any] {
+                return found
+            }
+            children = Array(dict.values)
+        } else if let array = node as? [Any] {
+            children = array
+        } else {
+            return nil
+        }
+        for child in children {
+            if let found = findLiveChatRenderer(in: child, depth: depth + 1) {
+                return found
+            }
+        }
+        return nil
     }
 
     static func parseLiveChatBatch(_ root: [String: Any]) -> LiveChatBatch? {

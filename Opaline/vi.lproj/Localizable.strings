@@ -462,3 +462,8 @@
 "player.livechat.failed" = "Mất kết nối live chat";
 "player.livechat.autoscroll.on" = "Tự cuộn: Bật";
 "player.livechat.autoscroll.off" = "Tự cuộn: Tắt";
+"player.livechat.compose" = "Nhắn tin";
+"player.livechat.compose.title" = "Gửi tin nhắn vào chat";
+"player.livechat.compose.placeholder" = "Nói gì đó…";
+"player.livechat.compose.send" = "Gửi";
+"player.livechat.sendFailed" = "Không gửi được tin nhắn";
