@@ -26,7 +26,7 @@ extension HomeViewController {
     // MARK: - Chip bar contents
 
     func rebuildChips() {
-        var cats: [HomeCategory] = [.feed]
+        var cats: [HomeCategory] = [.feed, .live]
         cats += shelfTitles.map {
             HomeCategory(label: $0, kind: .shelf)
         }
@@ -44,7 +44,7 @@ extension HomeViewController {
             : .feed
         categories = cats
         selectedCategoryIndex = cats.firstIndex(of: selected) ?? 0
-        let start = shelfTitles.count + 1
+        let start = shelfTitles.count + 2
         chipBar.setLabels(
             cats.map { $0.label },
             selected: selectedCategoryIndex,
@@ -59,7 +59,7 @@ extension HomeViewController {
             return
         }
         let reserved = Set(
-            ([HomeCategory.feed] + HomeCategory.destinations)
+            ([HomeCategory.feed, HomeCategory.live] + HomeCategory.destinations)
                 .map { $0.label.lowercased() }
         )
         var added = false

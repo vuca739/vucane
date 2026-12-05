@@ -142,8 +142,7 @@ extension HomeViewController {
                 switch result {
                 case .success(let page):
                     AppLog.home("category done \(ms)ms videos=\(page.videos.count)")
-                    self.categoryCache[browseId] = page
-                    self.setPage(page)
+                    self.finishCategory(browseId, page: page)
                 case .failure(let err):
                     AppLog.home("category failed \(ms)ms: \(err)")
                     self.setPage(FeedPage(videos: [], continuation: nil))

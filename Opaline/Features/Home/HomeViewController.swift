@@ -14,7 +14,7 @@ class HomeViewController: VideosViewController {
     var isDrainingShelves = false
     /// Title of the shelf currently being drained — labels its pages.
     var drainTitle: String?
-    var categories: [HomeCategory] = [.feed] + HomeCategory.destinations
+    var categories: [HomeCategory] = [.feed, .live] + HomeCategory.destinations
     var selectedCategoryIndex = 0
     /// Unique shelf titles collected from feed pages, in order of
     /// first appearance — they become the dynamic chips.

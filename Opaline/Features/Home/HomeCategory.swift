@@ -19,13 +19,15 @@ struct HomeCategory: Equatable {
     )
     static let placeholder = HomeCategory(label: "", kind: .placeholder)
 
+    /// Pinned right after "All", ahead of the dynamic shelf chips.
+    static let live = HomeCategory(
+        label: "home.category.live".localized,
+        kind: .destination(browseId: BrowseID.liveDestination)
+    )
+
     /// Static tail — TV destination pages, kept after the dynamic
     /// shelf chips.
     static let destinations: [HomeCategory] = [
-        HomeCategory(
-            label: "home.category.live".localized,
-            kind: .destination(browseId: BrowseID.liveDestination)
-        ),
         HomeCategory(
             label: "home.category.news".localized,
             kind: .destination(browseId: BrowseID.newsDestination)
