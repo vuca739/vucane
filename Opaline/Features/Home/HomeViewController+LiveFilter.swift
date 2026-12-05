@@ -18,7 +18,7 @@ extension HomeViewController {
                     return
                 }
                 let watched = self.watchedChannels(subscribed: channels ?? [])
-                let result = Self.narrowedLivePage(page, to: watched)
+                let result = LiveChannelFilter.narrow(page, to: watched)
                 self.categoryCache[browseId] = result
                 self.setPage(result)
             }
@@ -42,48 +42,50 @@ extension HomeViewController {
         }
         return (ids, names)
     }
+}
+
+// MARK: - Filtering
+
+enum LiveChannelFilter {
+    typealias Watched = (ids: Set<String>, names: Set<String>)
 
     /// Keeps live videos from watched channels. An empty result (nothing
     /// known about the viewer yet) falls back to the full page.
-    static func narrowedLivePage(
-        _ page: FeedPage,
-        to watched: (ids: Set<String>, names: Set<String>)
-    ) -> FeedPage {
+    static func narrow(_ page: FeedPage, to watched: Watched) -> FeedPage {
         guard !watched.ids.isEmpty || !watched.names.isEmpty else {
             return page
         }
-        func isWatched(_ video: Video) -> Bool {
-            if let id = video.channelId, watched.ids.contains(id) {
-                return true
-            }
-            return watched.names.contains(video.channelName.lowercased())
-        }
+        var result = page
         var videos: [Video] = []
         var shelves: [FeedShelf] = []
         var index = 0
-        let sourceShelves = page.shelves
-            ?? [FeedShelf(title: nil, count: page.videos.count)]
-        for shelf in sourceShelves {
+        for shelf in page.shelves ?? [FeedShelf(title: nil, count: page.videos.count)] {
             let end = min(index + shelf.count, page.videos.count)
-            let kept = page.videos[index..<end].filter(isWatched)
+            let kept = page.videos[index..<end].filter { isWatched($0, watched) }
             index = end
             if !kept.isEmpty {
                 videos += kept
-                shelves.append(
-                    FeedShelf(
-                        title: shelf.title,
-                        count: kept.count,
-                        continuation: shelf.continuation
-                    )
-                )
+                shelves.append(shelf.resized(to: kept.count))
             }
         }
         guard !videos.isEmpty else {
             return page
         }
-        var result = page
         result.videos = videos
         result.shelves = shelves
         return result
+    }
+
+    private static func isWatched(_ video: Video, _ watched: Watched) -> Bool {
+        if let id = video.channelId, watched.ids.contains(id) {
+            return true
+        }
+        return watched.names.contains(video.channelName.lowercased())
+    }
+}
+
+private extension FeedShelf {
+    func resized(to count: Int) -> FeedShelf {
+        FeedShelf(title: title, count: count, continuation: continuation)
     }
 }
