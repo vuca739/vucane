@@ -18,7 +18,11 @@ extension HomeViewController {
                     return
                 }
                 let watched = self.watchedChannels(subscribed: channels ?? [])
-                let result = LiveChannelFilter.narrow(page, to: watched)
+                let narrowed = LiveChannelFilter.narrow(page, to: watched)
+                let result = LiveChannelFilter.merge(
+                    narrowed,
+                    withFeedRuns: self.feedRuns
+                )
                 self.categoryCache[browseId] = result
                 self.setPage(result)
             }
@@ -48,6 +52,31 @@ extension HomeViewController {
 
 enum LiveChannelFilter {
     typealias Watched = (ids: Set<String>, names: Set<String>)
+
+    /// Home shelves about live streams ("Live recommended" and the like)
+    /// are folded into the Live tab instead of getting chips of their own.
+    static func isLiveTitle(_ title: String?) -> Bool {
+        let lower = title?.lowercased() ?? ""
+        return lower.contains("trực tiếp") || lower.contains("live")
+    }
+
+    /// Appends the feed's live shelves, skipping videos already listed.
+    static func merge(_ page: FeedPage, withFeedRuns runs: [FeedRun]) -> FeedPage {
+        var seen = Set(page.videos.map { $0.id })
+        var result = page
+        var shelves = page.shelves
+            ?? [FeedShelf(title: nil, count: page.videos.count)]
+        for run in runs where isLiveTitle(run.title) {
+            let fresh = run.videos.filter { seen.insert($0.id).inserted }
+            guard !fresh.isEmpty else {
+                continue
+            }
+            result.videos += fresh
+            shelves.append(FeedShelf(title: run.title, count: fresh.count))
+        }
+        result.shelves = shelves
+        return result
+    }
 
     /// Keeps live videos from watched channels. An empty result (nothing
     /// known about the viewer yet) falls back to the full page.

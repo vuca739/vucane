@@ -71,6 +71,7 @@ extension HomeViewController {
                   !title.isEmpty,
                   title.count <= 30,
                   !reserved.contains(title.lowercased()),
+                  !LiveChannelFilter.isLiveTitle(title),
                   !shelfTitles.contains(title)
             else {
                 continue
