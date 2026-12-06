@@ -33,6 +33,7 @@ extension InnertubeClient {
             body: body,
             headers: liveChatHeaders,
             cancellationToken: cancellationToken,
+            sendsCookies: false,
             logTag: "liveChatEntry(\(videoId))"
         ) { json -> LiveChatEntry? in
             Self.parseLiveChatEntry(json)
@@ -53,6 +54,7 @@ extension InnertubeClient {
             body: body,
             headers: liveChatHeaders,
             cancellationToken: cancellationToken,
+            sendsCookies: false,
             logTag: "liveChat"
         ) { json -> LiveChatBatch? in
             Self.parseLiveChatBatch(json)
