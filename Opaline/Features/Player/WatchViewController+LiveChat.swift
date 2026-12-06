@@ -71,7 +71,6 @@ extension WatchViewController {
         liveChatPanel.applyTheme(ThemeManager.shared)
         liveChatPanel.setStatus("player.livechat.connecting".localized)
         liveChatActionItem?.isHidden = false
-        prepareLiveChatSending(continuation: continuation)
         liveChatService.startPolling(
             initialContinuation: continuation,
             onMessages: { [weak self] messages in
