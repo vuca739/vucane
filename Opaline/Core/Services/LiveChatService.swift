@@ -92,7 +92,7 @@ final class LiveChatService {
             finish(onEnded)
             return
         }
-        let delay = min(max(batch.pollIntervalSeconds, 1), Self.maxInterval)
+        let delay = Self.refreshInterval
         schedule(after: delay) { [weak self] in
             self?.poll(next, generation: gen, failures: 0)
         }
