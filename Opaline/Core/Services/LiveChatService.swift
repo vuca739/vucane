@@ -7,7 +7,7 @@ import Foundation
 /// Completion-based rather than async/await: the app targets iOS 12.
 final class LiveChatService {
     private static let maxFailures = 6
-    private static let maxInterval: TimeInterval = 10
+    private static let refreshInterval: TimeInterval = 2
 
     private let client: WatchService
     private var onMessages: (([LiveChatMessage]) -> Void)?
