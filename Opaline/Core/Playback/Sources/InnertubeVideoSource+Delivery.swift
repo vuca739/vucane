@@ -39,7 +39,6 @@ extension InnertubeVideoSource {
     }
 }
 
-
 private extension InnertubeVideoSource {
     func logDeliveryResult(
         _ result: Result<PreparedPlayback, Error>,
