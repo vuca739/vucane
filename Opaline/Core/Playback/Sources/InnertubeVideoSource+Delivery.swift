@@ -59,7 +59,7 @@ private extension InnertubeVideoSource {
 
     func logDeliveryFailure(_ error: Error, stream: StreamDelivery) {
         let reason = error.localizedDescription
-        AppLog.player("delivery \\(stream.label) failed (\\(reason))")
+        AppLog.player("delivery \(stream.label) failed (\(reason))")
         guard stream.label == "sabr",
               reason.contains("HTTP 403") || reason.contains("HTTP 410"),
               let binding = client.attestationBinding else {
