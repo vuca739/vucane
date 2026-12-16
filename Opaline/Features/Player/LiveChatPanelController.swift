@@ -1,152 +1,237 @@
 import UIKit
-import WebKit
 
-/// The live chat as a panel in the watch screen's sliding sheet. It shows
-/// YouTube's own chat page, so the viewer can read and — once signed in to
-/// Google inside the panel — post, exactly as on the web.
+/// The live chat as a panel in the watch screen's sliding sheet: a compact
+/// message list, capped at `maxStoredMessages`, that follows the newest
+/// message unless the viewer has scrolled back to read.
 ///
-/// Nothing is loaded until the viewer opens the panel.
+/// Like `QueuePanelController` it owns its list and is its own data source,
+/// and hands the sheet to `WatchViewController` to present.
 final class LiveChatPanelController: NSObject {
+    private static let maxStoredMessages = 250
+    private static let bottomSlop: CGFloat = 40
+
     let sheet: PlayerSheetView
 
-    private let container = LiveChatWebContainer()
-    private let reloadButton = UIButton(type: .system)
-    private var videoId: String?
-    private var hasLoaded = false
+    private let tableView = UITableView(frame: .zero, style: .plain)
+    private let toggleButton = UIButton(type: .system)
+    private var messages: [LiveChatMessage] = []
+    private let composeButton = UIButton(type: .system)
+    private var isAutoScrollEnabled = true
+
+    /// Set by the owner; called when the viewer taps "Message".
+    var onCompose: (() -> Void)?
 
     override init() {
-        sheet = PlayerSheetView(list: container)
+        sheet = PlayerSheetView(list: tableView)
         super.init()
-        container.webView.navigationDelegate = self
-        container.webView.uiDelegate = self
-        reloadButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
-        reloadButton.setTitle("player.livechat.reload".localized, for: .normal)
-        reloadButton.addTarget(
-            self, action: #selector(reloadTapped), for: .touchUpInside
-        )
-        sheet.setHeaderButtons([reloadButton])
+        setupTable()
+        setupToggle()
         sheet.isHidden = true
         setStatus("player.livechat.title".localized)
     }
 
     func applyTheme(_ theme: ThemeManager) {
         sheet.applyTheme(theme)
-        reloadButton.setTitleColor(theme.accent, for: .normal)
+        toggleButton.setTitleColor(theme.accent, for: .normal)
+        composeButton.setTitleColor(theme.accent, for: .normal)
+        tableView.reloadData()
+    }
+
+    /// The "Message" button shows only once the chat is known to accept posts.
+    func setComposeAvailable(_ available: Bool) {
+        composeButton.isHidden = !available
     }
 
     func setStatus(_ text: String) {
         sheet.titleLabel.text = text
     }
 
-    /// Remembers which stream's chat to show; the page loads on first open.
-    func prepare(videoId: String) {
-        reset()
-        self.videoId = videoId
-    }
-
-    /// Loads the chat page the first time the panel is shown.
-    func loadIfNeeded() {
-        guard !hasLoaded, let videoId else {
+    func appendMessages(_ incoming: [LiveChatMessage]) {
+        let known = Set(messages.map { $0.id })
+        let fresh = incoming.filter { !known.contains($0.id) }
+        guard !fresh.isEmpty else {
             return
         }
-        hasLoaded = true
-        load(videoId: videoId)
+        messages.append(contentsOf: fresh)
+        if messages.count > Self.maxStoredMessages {
+            messages.removeFirst(messages.count - Self.maxStoredMessages)
+        }
+        tableView.reloadData()
+        if isAutoScrollEnabled {
+            scrollToBottom(animated: false)
+        }
     }
 
-    /// Drops the page, so a hidden chat makes no more requests.
     func reset() {
-        videoId = nil
-        hasLoaded = false
-        container.webView.loadHTMLString("", baseURL: nil)
+        messages.removeAll()
+        setAutoScroll(true)
+        tableView.reloadData()
+    }
+
+    // MARK: - Setup
+
+    private func setupTable() {
+        tableView.separatorStyle = .none
+        tableView.dataSource = self
+        tableView.delegate = self
+        tableView.allowsSelection = false
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 36
+        tableView.register(
+            LiveChatMessageCell.self,
+            forCellReuseIdentifier: LiveChatMessageCell.reuseID
+        )
+    }
+
+    private func setupToggle() {
+        toggleButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+        toggleButton.addTarget(
+            self, action: #selector(toggleTapped), for: .touchUpInside
+        )
+        composeButton.setTitle("player.livechat.compose".localized, for: .normal)
+        composeButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        composeButton.addTarget(
+            self, action: #selector(composeTapped), for: .touchUpInside
+        )
+        composeButton.isHidden = true
+        sheet.setHeaderButtons([composeButton, toggleButton])
+        setAutoScroll(true)
     }
 
     @objc
-    private func reloadTapped() {
-        guard let videoId else {
-            return
-        }
-        hasLoaded = true
-        load(videoId: videoId)
+    private func composeTapped() {
+        onCompose?()
     }
 
-    private func load(videoId: String) {
-        var components = URLComponents(string: "https://www.youtube.com/live_chat")
-        components?.queryItems = [
-            URLQueryItem(name: "v", value: videoId),
-            URLQueryItem(name: "is_popout", value: "1")
-        ]
-        guard let url = components?.url else {
+    @objc
+    private func toggleTapped() {
+        setAutoScroll(!isAutoScrollEnabled)
+        if isAutoScrollEnabled {
+            scrollToBottom(animated: true)
+        }
+    }
+
+    private func setAutoScroll(_ on: Bool) {
+        isAutoScrollEnabled = on
+        let key = on ? "player.livechat.autoscroll.on" : "player.livechat.autoscroll.off"
+        toggleButton.setTitle(key.localized, for: .normal)
+    }
+
+    private func scrollToBottom(animated: Bool) {
+        guard !messages.isEmpty else {
             return
         }
-        setStatus("player.livechat.connecting".localized)
-        container.webView.load(URLRequest(url: url))
+        tableView.scrollToRow(
+            at: IndexPath(row: messages.count - 1, section: 0),
+            at: .bottom,
+            animated: animated
+        )
     }
 }
 
-// MARK: - Web delegates
+// MARK: - Table
 
-extension LiveChatPanelController: WKNavigationDelegate, WKUIDelegate {
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        setStatus("player.livechat.title".localized)
+extension LiveChatPanelController: UITableViewDataSource, UITableViewDelegate {
+    func tableView(
+        _ tableView: UITableView, numberOfRowsInSection section: Int
+    ) -> Int {
+        messages.count
     }
 
-    func webView(
-        _ webView: WKWebView,
-        didFail navigation: WKNavigation!,
-        withError error: Error
-    ) {
-        setStatus("player.livechat.failed".localized)
-    }
-
-    func webView(
-        _ webView: WKWebView,
-        didFailProvisionalNavigation navigation: WKNavigation!,
-        withError error: Error
-    ) {
-        setStatus("player.livechat.failed".localized)
-    }
-
-    /// Links that ask for a new window (sign-in, for one) open in place.
-    func webView(
-        _ webView: WKWebView,
-        createWebViewWith configuration: WKWebViewConfiguration,
-        for navigationAction: WKNavigationAction,
-        windowFeatures: WKWindowFeatures
-    ) -> WKWebView? {
-        if navigationAction.targetFrame == nil {
-            webView.load(navigationAction.request)
+    func tableView(
+        _ tableView: UITableView, cellForRowAt indexPath: IndexPath
+    ) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(
+            withIdentifier: LiveChatMessageCell.reuseID, for: indexPath
+        )
+        if let cell = cell as? LiveChatMessageCell,
+           let item = messages[safe: indexPath.row] {
+            cell.configure(with: item)
         }
-        return nil
+        return cell
+    }
+
+    /// Dragging to read old messages pauses following; coming back to the
+    /// bottom resumes it.
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        if isAutoScrollEnabled {
+            setAutoScroll(false)
+        }
+    }
+
+    func scrollViewDidEndDragging(
+        _ scrollView: UIScrollView, willDecelerate decelerate: Bool
+    ) {
+        if !decelerate {
+            resumeIfAtBottom(scrollView)
+        }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        resumeIfAtBottom(scrollView)
+    }
+
+    private func resumeIfAtBottom(_ scrollView: UIScrollView) {
+        let bottom = scrollView.contentOffset.y + scrollView.bounds.height
+        if bottom >= scrollView.contentSize.height - Self.bottomSlop {
+            setAutoScroll(true)
+        }
     }
 }
 
-// MARK: - Container
+// MARK: - Cell
 
-/// A scroll view only so the sheet can host it; the web view inside does
-/// its own scrolling.
-private final class LiveChatWebContainer: UIScrollView {
-    let webView: WKWebView
+private final class LiveChatMessageCell: UITableViewCell {
+    static let reuseID = "LiveChatMessageCell"
 
-    init() {
-        let configuration = WKWebViewConfiguration()
-        // Looks like Safari, so Google's sign-in page accepts it.
-        configuration.applicationNameForUserAgent =
-            "Version/16.0 Mobile/15E148 Safari/604.1"
-        webView = WKWebView(frame: .zero, configuration: configuration)
-        super.init(frame: .zero)
-        isScrollEnabled = false
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(webView)
+    private let contentLabel = UILabel()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        selectionStyle = .none
+        contentLabel.numberOfLines = 0
+        contentLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(contentLabel)
+        let label = contentLabel
+        let host = contentView
         NSLayoutConstraint.activate([
-            webView.topAnchor.constraint(equalTo: frameLayoutGuide.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: frameLayoutGuide.bottomAnchor),
-            webView.leadingAnchor.constraint(equalTo: frameLayoutGuide.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: frameLayoutGuide.trailingAnchor)
+            label.topAnchor.constraint(equalTo: host.topAnchor, constant: 4),
+            label.bottomAnchor.constraint(equalTo: host.bottomAnchor, constant: -4),
+            label.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 16),
+            label.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -16)
         ])
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Not implemented")
+    }
+
+    func configure(with item: LiveChatMessage) {
+        let theme = ThemeManager.shared
+        let text = NSMutableAttributedString()
+        if let badge = item.badgeText {
+            text.append(styled("\(badge) ", theme.accent, .boldSystemFont(ofSize: 12)))
+        }
+        let authorColor = item.isMemberOrMod ? theme.accent : theme.secondaryText
+        text.append(styled(
+            "\(item.author)  ",
+            authorColor,
+            .systemFont(ofSize: 13, weight: .semibold)
+        ))
+        text.append(styled(
+            item.message, theme.primaryText, .systemFont(ofSize: 14)
+        ))
+        contentLabel.attributedText = text
+    }
+
+    private func styled(
+        _ string: String, _ color: UIColor, _ font: UIFont
+    ) -> NSAttributedString {
+        NSAttributedString(
+            string: string,
+            attributes: [.foregroundColor: color, .font: font]
+        )
     }
 }
