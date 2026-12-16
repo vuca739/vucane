@@ -40,9 +40,17 @@ extension InnertubeVideoSource {
                     format: "delivery %@ ready in %.0f ms", stream.label, elapsed
                 ))
             case .failure(let error):
+                let reason = error.localizedDescription
                 AppLog.player(
-                    "delivery \(stream.label) failed (\(error.localizedDescription))"
+                    "delivery \(stream.label) failed (\(reason))"
                 )
+                if stream.label == "sabr",
+                   reason.contains("HTTP 403") || reason.contains("HTTP 410"),
+                   let binding = self.client.attestationBinding {
+                    // The next recovery must mint a fresh token rather than
+                    // replaying the rejected cached attestation.
+                    self.poTokenProvider.invalidateToken(identifier: binding)
+                }
             }
             completion(result)
         }
