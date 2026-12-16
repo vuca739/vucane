@@ -32,6 +32,12 @@ extension WatchViewController {
         )
         nc.addObserver(
             self,
+            selector: #selector(playerItemPlaybackStalled(_:)),
+            name: .AVPlayerItemPlaybackStalled,
+            object: item
+        )
+        nc.addObserver(
+            self,
             selector: #selector(playerItemDidPlayToEnd(_:)),
             name: .AVPlayerItemDidPlayToEndTime,
             object: item
@@ -50,6 +56,11 @@ extension WatchViewController {
         nc.removeObserver(
             self,
             name: .AVPlayerItemNewErrorLogEntry,
+            object: item
+        )
+        nc.removeObserver(
+            self,
+            name: .AVPlayerItemPlaybackStalled,
             object: item
         )
         nc.removeObserver(
@@ -187,6 +198,34 @@ extension WatchViewController {
         hasSeenPlaybackError = true
         if !isRecoveringPlayback {
             recoverPlayback()
+        }
+    }
+
+    /// A stream can stop delivering bytes without producing an HTTP
+    /// error-log entry. Give AVPlayer a short window to recover naturally,
+    /// then rebuild the source chain at the last known playhead.
+    @objc
+    func playerItemPlaybackStalled(_ note: Notification) {
+        guard let item = note.object as? AVPlayerItem else {
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self, weak item] in
+            guard let self,
+                  let item,
+                  self.videoPlayerView?.player?.currentItem === item,
+                  let player = self.videoPlayerView?.player,
+                  player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+                  !item.isPlaybackLikelyToKeepUp,
+                  !self.isRecoveringPlayback
+            else {
+                return
+            }
+            AppLog.player(
+                "playback stalled for 8s without recovery — rebuilding stream at "
+                    + "\(self.lastPlaybackPosition)s"
+            )
+            self.hasSeenPlaybackError = true
+            self.recoverPlayback()
         }
     }
 
