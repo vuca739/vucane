@@ -213,14 +213,16 @@ extension WatchViewController {
     }
 
     private func scheduleStallRecovery(for item: AVPlayerItem) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self, weak item] in
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 8
+        ) { [weak self, weak item] in
             guard let self, let item,
                   self.isCurrentStalledItem(item) else {
                 return
             }
             AppLog.player(
                 "playback stalled for 8s without recovery — rebuilding stream at "
-                    + "\\(self.lastPlaybackPosition)s"
+                    + "\(self.lastPlaybackPosition)s"
             )
             self.hasSeenPlaybackError = true
             self.recoverPlayback()
@@ -275,7 +277,9 @@ extension WatchViewController {
             )
         }
         hasSeenPlaybackError = true
-        guard !isRecoveringPlayback else { return }
+        guard !isRecoveringPlayback else {
+            return
+        }
         AppLog.player(
             "HTTP \(status) on active stream — scheduling recovery"
         )
@@ -283,7 +287,9 @@ extension WatchViewController {
     }
 
     private func shouldRecover(status: Int, uri: String?) -> Bool {
-        if status == 403 || status == 410 {\n            return true\n        }
+        if status == 403 || status == 410 {
+            return true
+        }
         let host = URL(string: uri ?? "")?.host?.lowercased()
         return [404, 500, 502, 503, 504].contains(status)
             && (host == "127.0.0.1" || host == "localhost")
