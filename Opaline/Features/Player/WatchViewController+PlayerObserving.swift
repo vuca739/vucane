@@ -233,46 +233,52 @@ extension WatchViewController {
     func playerItemNewErrorLogEntry(
         _ note: Notification
     ) {
-        guard let item =
-            note.object as? AVPlayerItem,
-            let events = item.errorLog()?.events,
-            let last = events.last
-        else {
-            AppLog.player(
-                "player item new error log entry"
-            )
+        guard let item = note.object as? AVPlayerItem,
+              let last = item.errorLog()?.events.last else {
+            AppLog.player("player item new error log entry")
             return
         }
-        let domain = last.errorDomain
-        let comment = last.errorComment ?? "nil"
-        let uri = last.uri ?? "nil"
+        logPlayerErrorEvent(last)
+        recoverForHTTPStatus(last.errorStatusCode, uri: last.uri, item: item)
+    }
+
+    private func logPlayerErrorEvent(_ event: AVPlayerItemErrorLogEvent) {
         AppLog.player(
             "player error log:"
-                + " domain=\(domain),"
-                + " code=\(last.errorStatusCode),"
-                + " comment=\(comment),"
-                + " uri=\(uri)"
+                + " domain=\(event.errorDomain),"
+                + " code=\(event.errorStatusCode),"
+                + " comment=\(event.errorComment ?? "nil"),"
+                + " uri=\(event.uri ?? "nil")"
         )
-        let status = last.errorStatusCode
-        let isExpiredStream = status == 403 || status == 410
-        let host = URL(string: uri)?.host?.lowercased()
-        let isLocalDeliveryFailure =
-            [404, 500, 502, 503, 504].contains(status)
-                && (host == "127.0.0.1" || host == "localhost")
-        guard isExpiredStream || isLocalDeliveryFailure,
+    }
+
+    private func recoverForHTTPStatus(
+        _ status: Int,
+        uri: String?,
+        item: AVPlayerItem
+    ) {
+        guard shouldRecover(status: status, uri: uri),
               videoPlayerView?.player?.currentItem === item else {
             return
         }
         if status == 403 {
-            // A rejected anonymous googlevideo URL can mean its visitor
-            // identity has been throttled. Drop it before rebuilding Innertube.
-            InnertubeSession.invalidateVisitorIdentity(reason: "googlevideo HTTP 403")
+            InnertubeSession.invalidateVisitorIdentity(
+                reason: "googlevideo HTTP 403"
+            )
         }
         hasSeenPlaybackError = true
-        if !isRecoveringPlayback {
-            AppLog.player("HTTP \(status) on active stream — scheduling recovery")
-            recoverPlayback()
-        }
+        guard !isRecoveringPlayback else { return }
+        AppLog.player(
+            "HTTP \(status) on active stream — scheduling recovery"
+        )
+        recoverPlayback()
+    }
+
+    private func shouldRecover(status: Int, uri: String?) -> Bool {
+        if status == 403 || status == 410 { return true }
+        let host = URL(string: uri ?? "")?.host?.lowercased()
+        return [404, 500, 502, 503, 504].contains(status)
+            && (host == "127.0.0.1" || host == "localhost")
     }
 
     func showPlaybackError(_ message: String) {
