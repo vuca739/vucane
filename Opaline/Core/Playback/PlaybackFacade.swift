@@ -38,7 +38,11 @@ enum PlaybackBufferPolicy {
 final class PlaybackFacade {
     /// Recoveries closer together than this are one failing streak; a lone
     /// one hours later (URL expiry) starts the ladder over.
-    private static let recoveryStreakWindow: TimeInterval = 60
+    /// Keep a stream that repeatedly expires around YouTube's one-minute
+    /// anonymous-client cutoff in the same recovery streak, so the second
+    /// failure advances to the next playback client instead of restarting
+    /// the same source forever.
+    private static let recoveryStreakWindow: TimeInterval = 300
     /// Bound on visitor identities burned per video: churning them is itself a
     /// bot signal, and the clean one that lands is cached for every later video.
     static let maxIdentityRedraws = 5
