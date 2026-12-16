@@ -33,26 +33,40 @@ extension InnertubeVideoSource {
         delivery = stream
         let started = CACurrentMediaTime()
         stream.prepare(request) { result in
-            let elapsed = (CACurrentMediaTime() - started) * 1_000
-            switch result {
-            case .success:
-                AppLog.player(String(
-                    format: "delivery %@ ready in %.0f ms", stream.label, elapsed
-                ))
-            case .failure(let error):
-                let reason = error.localizedDescription
-                AppLog.player(
-                    "delivery \(stream.label) failed (\(reason))"
-                )
-                if stream.label == "sabr",
-                   reason.contains("HTTP 403") || reason.contains("HTTP 410"),
-                   let binding = self.client.attestationBinding {
-                    // The next recovery must mint a fresh token rather than
-                    // replaying the rejected cached attestation.
-                    self.poTokenProvider.invalidateToken(identifier: binding)
-                }
-            }
+            self.logDeliveryResult(result, stream: stream, started: started)
             completion(result)
         }
+    }
+}
+
+
+private extension InnertubeVideoSource {
+    func logDeliveryResult(
+        _ result: Result<PreparedPlayback, Error>,
+        stream: StreamDelivery,
+        started: CFTimeInterval
+    ) {
+        let elapsed = (CACurrentMediaTime() - started) * 1_000
+        switch result {
+        case .success:
+            AppLog.player(String(
+                format: "delivery %@ ready in %.0f ms", stream.label, elapsed
+            ))
+        case .failure(let error):
+            logDeliveryFailure(error, stream: stream)
+        }
+    }
+
+    func logDeliveryFailure(_ error: Error, stream: StreamDelivery) {
+        let reason = error.localizedDescription
+        AppLog.player("delivery \\(stream.label) failed (\\(reason))")
+        guard stream.label == "sabr",
+              reason.contains("HTTP 403") || reason.contains("HTTP 410"),
+              let binding = client.attestationBinding else {
+            return
+        }
+        // The next recovery must mint a fresh token rather than replaying
+        // the rejected cached attestation.
+        poTokenProvider.invalidateToken(identifier: binding)
     }
 }
