@@ -139,7 +139,11 @@ final class RemotePoTokenService: PoTokenProvider {
     func invalidateToken(identifier: String) {
         lock.lock()
         defer { lock.unlock() }
-        cache[identifier] = nil
+        // Cache keys include the client name, while callers invalidate by
+        // the content/account binding. Remove every client-specific mint for
+        // this binding so the next playback cannot reuse a rejected token.
+        cache.keys.filter { $0.hasSuffix("|\(identifier)") }
+            .forEach { cache[$0] = nil }
         bypassProviderCache.insert(identifier)
     }
 
