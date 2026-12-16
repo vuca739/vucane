@@ -6,10 +6,12 @@ import Foundation
 /// moved, the ladder was wrong in a way only a release could fix. This is the
 /// same decision expressed as data, so it can be reordered on the device.
 enum PlaybackChainSettings {
-    /// VisionOS first, both of its steps: it is the client googlevideo lets
-    /// play past the anonymous one-minute cut-off, and TV needs an account
-    /// to run at all.
+    /// Prefer SABR over expiring byte-range URLs. The range path remains as
+    /// a compatibility fallback; TV still requires an account.
     static let defaultOrder = [
+        "visionos.sabr", "visionos.range", "tv.sabr", "progressive"
+    ]
+    private static let previousDefaultOrder = [
         "visionos.range", "visionos.sabr", "tv.sabr", "progressive"
     ]
     /// Everything is on by default: a step that cannot run (TV without an
@@ -21,6 +23,11 @@ enum PlaybackChainSettings {
             let stored = UserDefaults.standard
                 .stringArray(forKey: UserDefaultsKeys.Debug.playbackChainOrder)
             guard let stored, !stored.isEmpty else {
+                return defaultOrder
+            }
+            // Migrate users who still have the shipped default ordering. A
+            // genuinely customised order is preserved exactly.
+            if stored == previousDefaultOrder {
                 return defaultOrder
             }
             // A step added by a later version is unknown to the stored order;
