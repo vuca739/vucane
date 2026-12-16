@@ -209,24 +209,32 @@ extension WatchViewController {
         guard let item = note.object as? AVPlayerItem else {
             return
         }
+        scheduleStallRecovery(for: item)
+    }
+
+    private func scheduleStallRecovery(for item: AVPlayerItem) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self, weak item] in
-            guard let self,
-                  let item,
-                  self.videoPlayerView?.player?.currentItem === item,
-                  let player = self.videoPlayerView?.player,
-                  player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
-                  !item.isPlaybackLikelyToKeepUp,
-                  !self.isRecoveringPlayback
-            else {
+            guard let self, let item,
+                  self.isCurrentStalledItem(item) else {
                 return
             }
             AppLog.player(
                 "playback stalled for 8s without recovery — rebuilding stream at "
-                    + "\(self.lastPlaybackPosition)s"
+                    + "\\(self.lastPlaybackPosition)s"
             )
             self.hasSeenPlaybackError = true
             self.recoverPlayback()
         }
+    }
+
+    private func isCurrentStalledItem(_ item: AVPlayerItem) -> Bool {
+        guard let player = videoPlayerView?.player else {
+            return false
+        }
+        return player.currentItem === item
+            && player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            && !item.isPlaybackLikelyToKeepUp
+            && !isRecoveringPlayback
     }
 
     @objc
@@ -275,7 +283,7 @@ extension WatchViewController {
     }
 
     private func shouldRecover(status: Int, uri: String?) -> Bool {
-        if status == 403 || status == 410 { return true }
+        if status == 403 || status == 410 {\n            return true\n        }
         let host = URL(string: uri ?? "")?.host?.lowercased()
         return [404, 500, 502, 503, 504].contains(status)
             && (host == "127.0.0.1" || host == "localhost")
