@@ -93,8 +93,6 @@ extension WatchViewController {
         if applyRecoverySeekIfNeeded(item) {
             return
         }
-        // Not an early return: a switched stream still needs its Now Playing
-        // session rebound to the new player below.
         applyResumeSeekIfNeeded()
         let duration = CMTimeGetSeconds(item.duration)
         let tracks = item.tracks
@@ -128,9 +126,6 @@ extension WatchViewController {
         ) else {
             return
         }
-        // The source may already have built the stream at this position
-        // (SABR opens at the playhead) — seeking to where playback already
-        // stands is a no-op, so this stays unconditional.
         player.seek(
             to: CMTime(
                 seconds: pos,
@@ -201,9 +196,6 @@ extension WatchViewController {
         }
     }
 
-    /// A stream can stop delivering bytes without producing an HTTP
-    /// error-log entry. Give AVPlayer a short window to recover naturally,
-    /// then rebuild the source chain at the last known playhead.
     @objc
     func playerItemPlaybackStalled(_ note: Notification) {
         guard let item = note.object as? AVPlayerItem else {
