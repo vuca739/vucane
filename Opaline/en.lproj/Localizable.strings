@@ -609,3 +609,4 @@
 "player.livechat.compose.placeholder" = "Say something…";
 "player.livechat.compose.send" = "Send";
 "player.livechat.sendFailed" = "Couldn't send the message";
+"player.livechat.reload" = "Reload";

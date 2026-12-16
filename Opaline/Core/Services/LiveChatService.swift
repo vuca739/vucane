@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 /// Polls a live stream's chat. Each answer names the next token and how long
 /// to wait; polling runs until the stream ends, a run of failures gives up,
@@ -7,7 +7,8 @@ import Foundation
 /// Completion-based rather than async/await: the app targets iOS 12.
 final class LiveChatService {
     private static let maxFailures = 6
-    private static let refreshInterval: TimeInterval = 2
+    private static let minInterval: TimeInterval = 5
+    private static let maxInterval: TimeInterval = 10
 
     private let client: WatchService
     private var onMessages: (([LiveChatMessage]) -> Void)?
@@ -92,10 +93,25 @@ final class LiveChatService {
             finish(onEnded)
             return
         }
-        let delay = Self.refreshInterval
+        // The pace YouTube asks for, kept within sane bounds.
+        let delay = min(max(batch.pollIntervalSeconds, Self.minInterval), Self.maxInterval)
         schedule(after: delay) { [weak self] in
-            self?.poll(next, generation: gen, failures: 0)
+            self?.pollWhenActive(next, generation: gen)
         }
+    }
+
+    /// No requests while the app is in the background or locked.
+    private func pollWhenActive(_ continuation: String, generation gen: Int) {
+        guard gen == generation else {
+            return
+        }
+        guard UIApplication.shared.applicationState == .active else {
+            schedule(after: Self.minInterval) { [weak self] in
+                self?.pollWhenActive(continuation, generation: gen)
+            }
+            return
+        }
+        poll(continuation, generation: gen, failures: 0)
     }
 
     private func handleFailure(continuation: String, failures: Int) {

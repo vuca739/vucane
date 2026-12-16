@@ -24,78 +24,21 @@ extension WatchViewController {
         makeSheetDraggable(liveChatPanel.sheet)
     }
 
-    /// Looks for a chat when the video is live. Cheap for everything else:
-    /// no request at all.
+    /// Offers the chat button when the video is live. No request is made
+    /// until the viewer opens the chat.
     func startLiveChatIfAvailable(for video: Video) {
         stopLiveChat()
         guard video.isLive || initialVideo.isLive else {
             AppLog.player("liveChat: \(video.id) is not marked live, skipped")
             return
         }
-        let videoId = video.id
-        let token = CancellationToken()
-        liveChatToken = token
-        client.fetchLiveChatContinuation(
-            videoId: videoId, cancellationToken: token
-        ) { [weak self] result in
-            DispatchQueue.main.async {
-                guard !token.isCancelled else {
-                    return
-                }
-                self?.handleLiveChatLookup(result, videoId: videoId)
-            }
-        }
-    }
-
-    private func handleLiveChatLookup(
-        _ result: Result<String?, Error>,
-        videoId: String
-    ) {
-        guard initialVideo.id == videoId else {
-            return
-        }
-        switch result {
-        case .failure(let error):
-            AppLog.player("liveChat: lookup failed for \(videoId): \(error)")
-        case .success(let continuation):
-            guard let continuation, !continuation.isEmpty else {
-                AppLog.player("liveChat: no chat found for \(videoId)")
-                return
-            }
-            beginLiveChat(continuation: continuation)
-        }
-    }
-
-    private func beginLiveChat(continuation: String) {
-        liveChatPanel.reset()
+        liveChatPanel.prepare(videoId: video.id)
         liveChatPanel.applyTheme(ThemeManager.shared)
-        liveChatPanel.setStatus("player.livechat.connecting".localized)
         liveChatActionItem?.isHidden = false
-        liveChatService.startPolling(
-            initialContinuation: continuation,
-            onMessages: { [weak self] messages in
-                self?.liveChatPanel.setStatus("player.livechat.title".localized)
-                self?.liveChatPanel.appendMessages(messages)
-            },
-            onEnded: { [weak self] in
-                self?.liveChatPanel.setStatus("player.livechat.ended".localized)
-            },
-            onFailed: { [weak self] in
-                self?.liveChatPanel.setStatus("player.livechat.failed".localized)
-            }
-        )
     }
 
-    /// Stops polling and removes every trace of the chat — a new video, or
-    /// leaving the screen.
+    /// Removes every trace of the chat — a new video, or leaving the screen.
     func stopLiveChat() {
-        liveChatToken?.cancel()
-        liveChatToken = nil
-        liveChatService.stop()
-        liveChatSendToken?.cancel()
-        liveChatSendToken = nil
-        liveChatSendParams = nil
-        liveChatPanel.setComposeAvailable(false)
         liveChatPanel.reset()
         liveChatActionItem?.isHidden = true
         if presentedSheet == .liveChat {
@@ -110,6 +53,7 @@ extension WatchViewController {
             return
         }
         liveChatPanel.applyTheme(ThemeManager.shared)
+        liveChatPanel.loadIfNeeded()
         presentSheet(.liveChat, content: liveChatPanel.sheet)
     }
 }
