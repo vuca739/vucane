@@ -124,6 +124,11 @@ extension WatchViewController {
         applyTheme()
         applyRelatedVideos(from: page)
         updateTransportAvailability()
+        // Chat availability is part of the visible watch-page state, not a
+        // one-shot side effect. Re-evaluate it for every applied page so a
+        // related-video transition (including cached then network results)
+        // cannot leave the action bar in the previous video's state.
+        startLiveChatIfAvailable(for: page.video)
         startSideEffects(for: page.video.id)
         view.setNeedsLayout()
     }
@@ -141,7 +146,6 @@ extension WatchViewController {
         prefetchPlaylistOptions()
         resetComments()
         loadComments()
-        startLiveChatIfAvailable(for: watchPage?.video ?? initialVideo)
     }
 
     func applyChannelInfo(from page: WatchPage) {
