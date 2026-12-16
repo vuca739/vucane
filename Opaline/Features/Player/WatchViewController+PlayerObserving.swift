@@ -253,14 +253,25 @@ extension WatchViewController {
                 + " comment=\(comment),"
                 + " uri=\(uri)"
         )
-        if last.errorStatusCode == 403 {
-            hasSeenPlaybackError = true
-            if !isRecoveringPlayback {
-                AppLog.player(
-                    "403 detected — scheduling recovery"
-                )
-                recoverPlayback()
-            }
+        let status = last.errorStatusCode
+        let isExpiredStream = status == 403 || status == 410
+        let host = URL(string: uri)?.host?.lowercased()
+        let isLocalDeliveryFailure =
+            [404, 500, 502, 503, 504].contains(status)
+                && (host == "127.0.0.1" || host == "localhost")
+        guard isExpiredStream || isLocalDeliveryFailure,
+              videoPlayerView?.player?.currentItem === item else {
+            return
+        }
+        if status == 403 {
+            // A rejected anonymous googlevideo URL can mean its visitor
+            // identity has been throttled. Drop it before rebuilding Innertube.
+            InnertubeSession.invalidateVisitorIdentity(reason: "googlevideo HTTP 403")
+        }
+        hasSeenPlaybackError = true
+        if !isRecoveringPlayback {
+            AppLog.player("HTTP \(status) on active stream — scheduling recovery")
+            recoverPlayback()
         }
     }
 
