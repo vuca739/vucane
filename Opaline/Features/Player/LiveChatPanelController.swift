@@ -126,8 +126,8 @@ extension LiveChatPanelController: WKNavigationDelegate, WKUIDelegate {
 /// A scroll view only so the sheet can host it; the web view inside does
 /// its own scrolling.
 private final class LiveChatWebContainer: UIScrollView {
-    /// Fits the page to the panel's width, enlarges the text and asks for
-    /// YouTube's dark theme, so the chat reads like the rest of the screen.
+    /// Fits the page to the panel's width and keeps the chat at a modest
+    /// scale so message text is not clipped at the right edge.
     private static let pageScript = """
     (function () {
         var root = document.documentElement;
@@ -154,7 +154,7 @@ private final class LiveChatWebContainer: UIScrollView {
         }
         style.textContent =
             'html, body { background: #000 !important; }'
-            + 'body { zoom: 1.25; min-height: 100vh; }';
+            + 'body { zoom: 1; min-height: 100vh; width: 100%; }';
     })();
     """
 
