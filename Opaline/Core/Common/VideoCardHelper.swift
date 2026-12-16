@@ -55,19 +55,16 @@ enum VideoCardHelper {
             return
         }
         mixBadge?.isHidden = true
-        if video.isLive {
-            liveBadgeView?.isHidden = false
-            // Cells without a badge view of their own reuse the duration slot.
-            durationLabel.isHidden = liveBadgeView != nil
-            durationLabel.text = " ● LIVE "
-            durationLabel.backgroundColor = ThemeManager.shared.liveBadgeBackground
-        } else if let duration = video.duration, !duration.isEmpty {
+        // Keep the parsed isLive flag for playback behavior, but do not
+        // render a Live badge on feed cards. The old renderer heuristic can
+        // misclassify ordinary videos; hiding only this presentation avoids
+        // changing the playback source or recovery chain.
+        liveBadgeView?.isHidden = true
+        if let duration = video.duration, !duration.isEmpty {
             durationLabel.text = " \(duration) "
             durationLabel.isHidden = false
-            liveBadgeView?.isHidden = true
         } else {
             durationLabel.isHidden = true
-            liveBadgeView?.isHidden = true
         }
     }
 
