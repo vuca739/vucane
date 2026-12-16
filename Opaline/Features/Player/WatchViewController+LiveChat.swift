@@ -27,11 +27,16 @@ extension WatchViewController {
     /// Offers the chat button when the video is live. No request is made
     /// until the viewer opens the chat.
     func startLiveChatIfAvailable(for video: Video) {
-        stopLiveChat()
         guard video.isLive || initialVideo.isLive else {
+            stopLiveChat()
             AppLog.player("liveChat: \(video.id) is not marked live, skipped")
             return
         }
+        guard liveChatPreparedVideoId != video.id else {
+            return
+        }
+        stopLiveChat()
+        liveChatPreparedVideoId = video.id
         liveChatPanel.prepare(videoId: video.id)
         liveChatPanel.applyTheme(ThemeManager.shared)
         liveChatActionItem?.isHidden = false
@@ -39,6 +44,7 @@ extension WatchViewController {
 
     /// Removes every trace of the chat — a new video, or leaving the screen.
     func stopLiveChat() {
+        liveChatPreparedVideoId = nil
         liveChatPanel.reset()
         liveChatActionItem?.isHidden = true
         if presentedSheet == .liveChat {
