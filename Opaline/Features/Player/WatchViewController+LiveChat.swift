@@ -34,7 +34,6 @@ extension WatchViewController {
         }
         stopLiveChat()
         liveChatPreparedVideoId = video.id
-
         let token = CancellationToken()
         liveChatToken = token
         client.fetchLiveChatContinuation(
@@ -42,41 +41,55 @@ extension WatchViewController {
             cancellationToken: token
         ) { [weak self] result in
             DispatchQueue.main.async {
-                guard let self,
-                      self.initialVideo.id == video.id,
-                      self.liveChatPreparedVideoId == video.id,
-                      self.liveChatToken === token,
-                      !token.isCancelled
-                else {
-                    return
-                }
-                self.liveChatToken = nil
-                switch result {
-                case .success(let continuation):
-                    guard let continuation, !continuation.isEmpty else {
-                        self.liveChatPanel.reset()
-                        self.liveChatActionItem?.isHidden = true
-                        AppLog.player(
-                            "liveChat: \(video.id) has no chat continuation"
-                        )
-                        return
-                    }
-                    self.liveChatPanel.prepare(videoId: video.id)
-                    self.liveChatPanel.applyTheme(ThemeManager.shared)
-                    self.liveChatActionItem?.isHidden = false
-                    AppLog.player(
-                        "liveChat: \(video.id) chat continuation confirmed"
-                    )
-                case .failure(let error):
-                    self.liveChatPanel.reset()
-                    self.liveChatActionItem?.isHidden = true
-                    AppLog.player(
-                        "liveChat: availability check failed for "
-                            + "\(video.id): \(error)"
-                    )
-                }
+                self?.handleLiveChatAvailability(
+                    result, videoId: video.id, token: token
+                )
             }
         }
+    }
+
+    private func handleLiveChatAvailability(
+        _ result: Result<String?, Error>,
+        videoId: String,
+        token: CancellationToken
+    ) {
+        guard initialVideo.id == videoId,
+              liveChatPreparedVideoId == videoId,
+              liveChatToken === token,
+              !token.isCancelled
+        else {
+            return
+        }
+        liveChatToken = nil
+        switch result {
+        case .success(let continuation):
+            showLiveChatIfAvailable(continuation, videoId: videoId)
+        case .failure(let error):
+            hideLiveChat(
+                videoId: videoId,
+                reason: "availability check failed: \(error)"
+            )
+        }
+    }
+
+    private func showLiveChatIfAvailable(
+        _ continuation: String?,
+        videoId: String
+    ) {
+        guard let continuation, !continuation.isEmpty else {
+            hideLiveChat(videoId: videoId, reason: "no chat continuation")
+            return
+        }
+        liveChatPanel.prepare(videoId: videoId)
+        liveChatPanel.applyTheme(ThemeManager.shared)
+        liveChatActionItem?.isHidden = false
+        AppLog.player("liveChat: \(videoId) chat continuation confirmed")
+    }
+
+    private func hideLiveChat(videoId: String, reason: String) {
+        liveChatPanel.reset()
+        liveChatActionItem?.isHidden = true
+        AppLog.player("liveChat: \(videoId) \(reason)")
     }
 
     /// Removes every trace of the chat — a new video, or leaving the screen.
