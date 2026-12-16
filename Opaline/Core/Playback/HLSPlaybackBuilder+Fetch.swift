@@ -97,8 +97,12 @@ extension HLSPlaybackBuilder {
             }
             let http = response as? HTTPURLResponse
             let code = http?.statusCode ?? 0
-            if code != 206, code != 200 {
+            guard code == 206 || code == 200, let data else {
                 logRangeFailure(code: code, request: request, http: http, data: data)
+                // Do not pass an HTTP error body to the SIDX parser as media.
+                // A 403/410 must be handled as an expired or refused stream.
+                completion(nil)
+                return
             }
             completion(data)
         }
