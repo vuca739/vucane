@@ -181,7 +181,16 @@ private extension InnertubeClient {
         )
         let overlays = hdr?["thumbnailOverlays"]
             as? [[String: Any]] ?? []
+        // Related/live tiles can carry the live marker on the watch
+        // endpoint instead of the thumbnail header's overlay/badge.
+        // Check the complete tile as well as the endpoint marker so the
+        // Video model keeps its live state when opened from Related.
+        let endpointIsLive = tile.digString(
+            "onSelectCommand", "watchEndpoint", "ustreamerConfig"
+        ) != nil
         let isLive = checkLive(in: hdr ?? [:])
+            || checkLive(in: tile)
+            || endpointIsLive
         let duration: String? = isLive
             ? nil : overlayDuration(overlays)
         return (isLive, duration)
