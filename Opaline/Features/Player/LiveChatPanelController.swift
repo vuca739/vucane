@@ -86,13 +86,13 @@ final class LiveChatPanelController: NSObject {
 // MARK: - Web delegates
 
 extension LiveChatPanelController: WKNavigationDelegate, WKUIDelegate {
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
         setStatus("player.livechat.title".localized)
     }
 
     func webView(
         _ webView: WKWebView,
-        didFail navigation: WKNavigation!,
+        didFail navigation: WKNavigation?,
         withError error: Error
     ) {
         setStatus("player.livechat.failed".localized)
@@ -100,7 +100,7 @@ extension LiveChatPanelController: WKNavigationDelegate, WKUIDelegate {
 
     func webView(
         _ webView: WKWebView,
-        didFailProvisionalNavigation navigation: WKNavigation!,
+        didFailProvisionalNavigation navigation: WKNavigation?,
         withError error: Error
     ) {
         setStatus("player.livechat.failed".localized)
