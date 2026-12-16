@@ -126,19 +126,35 @@ extension LiveChatPanelController: WKNavigationDelegate, WKUIDelegate {
 /// A scroll view only so the sheet can host it; the web view inside does
 /// its own scrolling.
 private final class LiveChatWebContainer: UIScrollView {
-    /// Fits the page to the panel's width, enlarges the text and asks for
-    /// YouTube's dark theme, so the chat reads like the rest of the screen.
+    /// Fits the page to the panel's width and keeps the chat at a modest
+    /// scale so message text is not clipped at the right edge.
     private static let pageScript = """
     (function () {
         var root = document.documentElement;
         root.setAttribute('dark', 'true');
-        var meta = document.createElement('meta');
-        meta.name = 'viewport';
+
+        // Put viewport metadata in the document head. Appending it directly
+        // to <html> is not consistently honored by WebKit.
+        var head = document.head || root;
+        var meta = head.querySelector('meta[name="viewport"]');
+        if (!meta) {
+            meta = document.createElement('meta');
+            meta.name = 'viewport';
+            head.appendChild(meta);
+        }
         meta.content = 'width=device-width, initial-scale=1, maximum-scale=1';
-        root.appendChild(meta);
-        var style = document.createElement('style');
-        style.textContent = 'html { zoom: 1.45; background: #000; }';
-        root.appendChild(style);
+
+        // Scale the chat content, not the root viewport: zooming <html>
+        // can clip the right edge and break the embedded chat's scrolling.
+        var style = document.getElementById('opaline-chat-theme');
+        if (!style) {
+            style = document.createElement('style');
+            style.id = 'opaline-chat-theme';
+            head.appendChild(style);
+        }
+        style.textContent =
+            'html, body { background: #000 !important; }'
+            + 'body { zoom: 1; min-height: 100vh; width: 100%; }';
     })();
     """
 
