@@ -73,7 +73,8 @@ final class LiveChatPanelController: NSObject {
         var components = URLComponents(string: "https://www.youtube.com/live_chat")
         components?.queryItems = [
             URLQueryItem(name: "v", value: videoId),
-            URLQueryItem(name: "is_popout", value: "1")
+            URLQueryItem(name: "is_popout", value: "1"),
+            URLQueryItem(name: "dark_theme", value: "1")
         ]
         guard let url = components?.url else {
             return
@@ -125,6 +126,22 @@ extension LiveChatPanelController: WKNavigationDelegate, WKUIDelegate {
 /// A scroll view only so the sheet can host it; the web view inside does
 /// its own scrolling.
 private final class LiveChatWebContainer: UIScrollView {
+    /// Fits the page to the panel's width, enlarges the text and asks for
+    /// YouTube's dark theme, so the chat reads like the rest of the screen.
+    private static let pageScript = """
+    (function () {
+        var root = document.documentElement;
+        root.setAttribute('dark', 'true');
+        var meta = document.createElement('meta');
+        meta.name = 'viewport';
+        meta.content = 'width=device-width, initial-scale=1, maximum-scale=1';
+        root.appendChild(meta);
+        var style = document.createElement('style');
+        style.textContent = 'html { zoom: 1.45; background: #000; }';
+        root.appendChild(style);
+    })();
+    """
+
     let webView: WKWebView
 
     init() {
@@ -132,9 +149,20 @@ private final class LiveChatWebContainer: UIScrollView {
         // Looks like Safari, so Google's sign-in page accepts it.
         configuration.applicationNameForUserAgent =
             "Version/16.0 Mobile/15E148 Safari/604.1"
+        configuration.userContentController.addUserScript(
+            WKUserScript(
+                source: Self.pageScript,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true
+            )
+        )
         webView = WKWebView(frame: .zero, configuration: configuration)
         super.init(frame: .zero)
         isScrollEnabled = false
+        backgroundColor = .black
+        webView.isOpaque = false
+        webView.backgroundColor = .black
+        webView.scrollView.backgroundColor = .black
         webView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(webView)
         NSLayoutConstraint.activate([
