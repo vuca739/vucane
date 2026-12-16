@@ -3,8 +3,8 @@ import UIKit
 // MARK: - Live chat
 
 /// The chat of a live video: a "Chat" button in the action bar (shown only
-/// when the video has one) that opens the chat in the same sliding sheet the
-/// comments and the queue use.
+/// when the watch response exposes a usable live-chat continuation) that
+/// opens the chat in the same sliding sheet the comments and queue use.
 extension WatchViewController {
     /// Builds the (initially hidden) action-bar item and the panel. Called
     /// once, from `setupActionBar`.
@@ -24,26 +24,65 @@ extension WatchViewController {
         makeSheetDraggable(liveChatPanel.sheet)
     }
 
-    /// Offers the chat button when the video is live. No request is made
-    /// until the viewer opens the chat.
+    /// Checks the watch response once per video. A usable continuation is
+    /// authoritative: unlike feed badges, it cannot mistake an ordinary
+    /// related video for a live stream. A nil continuation keeps the button
+    /// hidden (including streams whose chat is disabled or unavailable).
     func startLiveChatIfAvailable(for video: Video) {
-        guard video.isLive || initialVideo.isLive else {
-            stopLiveChat()
-            AppLog.player("liveChat: \(video.id) is not marked live, skipped")
-            return
-        }
         guard liveChatPreparedVideoId != video.id else {
             return
         }
         stopLiveChat()
         liveChatPreparedVideoId = video.id
-        liveChatPanel.prepare(videoId: video.id)
-        liveChatPanel.applyTheme(ThemeManager.shared)
-        liveChatActionItem?.isHidden = false
+
+        let token = CancellationToken()
+        liveChatToken = token
+        client.fetchLiveChatContinuation(
+            videoId: video.id,
+            cancellationToken: token
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self,
+                      self.initialVideo.id == video.id,
+                      self.liveChatPreparedVideoId == video.id,
+                      self.liveChatToken === token,
+                      !token.isCancelled
+                else {
+                    return
+                }
+                self.liveChatToken = nil
+                switch result {
+                case .success(let continuation):
+                    guard let continuation, !continuation.isEmpty else {
+                        self.liveChatPanel.reset()
+                        self.liveChatActionItem?.isHidden = true
+                        AppLog.player(
+                            "liveChat: \(video.id) has no chat continuation"
+                        )
+                        return
+                    }
+                    self.liveChatPanel.prepare(videoId: video.id)
+                    self.liveChatPanel.applyTheme(ThemeManager.shared)
+                    self.liveChatActionItem?.isHidden = false
+                    AppLog.player(
+                        "liveChat: \(video.id) chat continuation confirmed"
+                    )
+                case .failure(let error):
+                    self.liveChatPanel.reset()
+                    self.liveChatActionItem?.isHidden = true
+                    AppLog.player(
+                        "liveChat: availability check failed for "
+                            + "\(video.id): \(error)"
+                    )
+                }
+            }
+        }
     }
 
     /// Removes every trace of the chat — a new video, or leaving the screen.
     func stopLiveChat() {
+        liveChatToken?.cancel()
+        liveChatToken = nil
         liveChatPreparedVideoId = nil
         liveChatPanel.reset()
         liveChatActionItem?.isHidden = true
