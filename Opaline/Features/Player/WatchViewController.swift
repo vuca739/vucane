@@ -177,6 +177,10 @@ final class WatchViewController: UIViewController {
     /// Set while a drag or a presentation owns the panel's offset, so the
     /// layout pass leaves it alone instead of snapping it to a detent.
     var isSheetOffsetPinned = false, isSheetDetentExpanded = false
+    /// Last screen size used for expensive layout configuration; keyboard-only
+    /// layout callbacks should not reconfigure the player and related grid.
+    var lastConfiguredLayoutSize: CGSize?
+    var lastConfiguredLayoutIsLandscape: Bool?
     var playerTopConstraint: NSLayoutConstraint?
     var playerLeadingConstraint: NSLayoutConstraint?
     var playerTrailingConstraint: NSLayoutConstraint?
