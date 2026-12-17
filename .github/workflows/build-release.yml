@@ -7,7 +7,7 @@ name: Build IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, opaline-1.12.0-build23-live-tab-personalization]
     paths-ignore:
       - "source/**"
       - "**.md"
@@ -104,7 +104,17 @@ jobs:
       - name: Build Cydia/Sileo debs
         run: ./make_deb.sh
 
+      - name: Upload branch IPA artifact
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Opaline-${{ github.ref_name }}-${{ github.run_number }}
+          path: Opaline_*.ipa
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Create draft release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
