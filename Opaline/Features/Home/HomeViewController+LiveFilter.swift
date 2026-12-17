@@ -192,27 +192,22 @@ enum LiveChannelFilter {
         for (order, shelf) in shelves.enumerated() {
             let end = min(index + shelf.count, videos.count)
             let segment = index < end ? Array(videos[index..<end]) : []
-            index = end
-            let ordered = rankedSegment(segment, scores: scores)
-            groups.append(RankedShelf(
-                shelf: FeedShelf(
-                    title: shelf.title,
-                    count: ordered.count,
-                    continuation: shelf.continuation
-                ),
-                videos: ordered,
-                priority: ordered.map { score($0, scores: scores) }.max() ?? 0,
-                originalOrder: order
+            groups.append(makeRankedShelf(
+                shelf,
+                videos: segment,
+                order: order,
+                scores: scores
             ))
+            index = end
         }
         if index < videos.count {
             let remainder = Array(videos.dropFirst(index))
-            let ordered = rankedSegment(remainder, scores: scores)
-            groups.append(RankedShelf(
-                shelf: FeedShelf(title: nil, count: ordered.count),
-                videos: ordered,
-                priority: ordered.map { score($0, scores: scores) }.max() ?? 0,
-                originalOrder: groups.count
+            let shelf = FeedShelf(title: nil, count: remainder.count)
+            groups.append(makeRankedShelf(
+                shelf,
+                videos: remainder,
+                order: groups.count,
+                scores: scores
             ))
         }
         return groups.sorted {
@@ -220,6 +215,27 @@ enum LiveChannelFilter {
                 ? $0.originalOrder < $1.originalOrder
                 : $0.priority > $1.priority
         }
+    }
+
+    private static func makeRankedShelf(
+        _ shelf: FeedShelf,
+        videos: [Video],
+        order: Int,
+        scores: Scores
+    ) -> RankedShelf {
+        let ordered = rankedSegment(videos, scores: scores)
+        let resized = FeedShelf(
+            title: shelf.title,
+            count: ordered.count,
+            continuation: shelf.continuation
+        )
+        let priority = ordered.map { score($0, scores: scores) }.max() ?? 0
+        return RankedShelf(
+            shelf: resized,
+            videos: ordered,
+            priority: priority,
+            originalOrder: order
+        )
     }
 
     private static func rankedSegment(_ videos: [Video], scores: Scores) -> [Video] {
