@@ -80,6 +80,7 @@ extension WatchViewController {
             return
         }
         presentedSheet = nil
+        sidebarWidthConstraint?.constant = 340
         updateQueueBar()
         view.setNeedsLayout()
         updateLayoutForSize()
@@ -166,6 +167,10 @@ extension WatchViewController {
     }
 
     private func attachLandscapeSheet(_ content: PlayerSheetView) {
+        // Give the web-based live chat more room on iPad landscape;
+        // keep the established sidebar width for comments and the queue.
+        sidebarWidthConstraint?.constant =
+            presentedSheet == .liveChat ? 420 : 340
         sidebarContainer.addSubview(content)
         let cp = content
         let sc = sidebarContainer
