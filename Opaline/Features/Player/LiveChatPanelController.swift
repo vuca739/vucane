@@ -161,11 +161,35 @@ private final class LiveChatWebContainer: UIScrollView {
         // pass there as those controls are added asynchronously.
         var observedRoots = new WeakSet();
         var scanScheduled = false;
-        function scanChatRoot(scope) {
+        function scanChatRoot(scope, insideComposer) {
             if (!scope || !scope.querySelectorAll) return;
+            var composerScope = insideComposer;
+            if (scope.host && scope.host.matches
+                && scope.host.matches('yt-live-chat-message-input-renderer')) {
+                composerScope = true;
+            }
             if (!observedRoots.has(scope)) {
                 observedRoots.add(scope);
-                new MutationObserver(scheduleChatScan).observe(scope, {
+                new MutationObserver(function (records) {
+                    var relevant = composerScope || records.some(function (record) {
+                        var target = record.target.nodeType === 1
+                            ? record.target
+                            : record.target.parentElement;
+                        if (target && target.closest
+                            && target.closest('yt-live-chat-message-input-renderer')) {
+                            return true;
+                        }
+                        return Array.prototype.some.call(record.addedNodes, function (node) {
+                            return node.nodeType === 1 && (
+                                (node.matches
+                                    && node.matches('yt-live-chat-message-input-renderer'))
+                                || (node.querySelector
+                                    && node.querySelector('yt-live-chat-message-input-renderer'))
+                            );
+                        });
+                    });
+                    if (relevant) scheduleChatScan();
+                }).observe(scope, {
                     childList: true,
                     subtree: true,
                     attributes: true,
@@ -206,7 +230,13 @@ private final class LiveChatWebContainer: UIScrollView {
             });
 
             scope.querySelectorAll('*').forEach(function (element) {
-                if (element.shadowRoot) scanChatRoot(element.shadowRoot);
+                if (element.shadowRoot) {
+                    var nestedComposer = composerScope || (
+                        element.matches
+                        && element.matches('yt-live-chat-message-input-renderer')
+                    );
+                    scanChatRoot(element.shadowRoot, nestedComposer);
+                }
             });
         }
 
