@@ -129,7 +129,6 @@ private final class LiveChatWebContainer: UIScrollView {
     /// Fits the page to the panel's width and keeps the chat at a modest
     /// scale so message text is not clipped at the right edge.
 
-
     let webView: WKWebView
 
     init() {
