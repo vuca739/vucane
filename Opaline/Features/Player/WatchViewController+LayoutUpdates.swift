@@ -37,7 +37,7 @@ extension WatchViewController {
         if force || sizeChanged || orientationChanged {
             reconfigureLayout(isLandscape: isLandscape, resolved: resolved)
             lastConfiguredLayoutSize = resolved
-            lastConfiguredLayoutIsLandscape = isLandscape
+            lastLayoutLandscape = isLandscape
         } else {
             updateUnchangedLayout(isLandscape: isLandscape)
         }
