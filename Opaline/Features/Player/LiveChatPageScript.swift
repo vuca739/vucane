@@ -29,9 +29,7 @@ enum LiveChatPageScript {
         style.textContent =
             'html, body { background: #000 !important; }';
 
-        // Hide only the live-chat gift/donation actions. YouTube renders
-        // parts of the composer in shadow roots, so apply the same targeted
-        // pass there as those controls are added asynchronously.
+        // Observe chat and composer roots without changing control visibility.
         var observedRoots = new WeakSet();
         var scanScheduled = false;
         function scanChatRoot(scope, insideComposer) {
@@ -116,27 +114,6 @@ enum LiveChatPageScript {
             if (chatStyle.textContent !== chatCSS) {
                 chatStyle.textContent = chatCSS;
             }
-
-            var controls = scope.querySelectorAll(
-                'button, [role="button"], yt-icon-button, yt-button-shape,'
-                + ' tp-yt-paper-button, ytd-button-renderer'
-            );
-            var actionLabel = new RegExp(
-                'gift|donat|super chat|super sticker|thanks|'
-                    + 'tặng quà|quà tặng|quyên góp|ủng hộ',
-                'i'
-            );
-            controls.forEach(function (control) {
-                var label = [
-                    control.getAttribute('aria-label') || '',
-                    control.getAttribute('title') || '',
-                    control.getAttribute('data-tooltip-text') || '',
-                    control.innerText || control.textContent || ''
-                ].join(' ');
-                if (actionLabel.test(label)) {
-                    control.style.setProperty('display', 'none', 'important');
-                }
-            });
 
             scope.querySelectorAll('*').forEach(function (element) {
                 if (element.shadowRoot) {
