@@ -121,7 +121,11 @@ enum LiveChatPageScript {
                 'button, [role="button"], yt-icon-button, yt-button-shape,'
                 + ' tp-yt-paper-button, ytd-button-renderer'
             );
-            var actionLabel = /gift|donat|super chat|super sticker|thanks|tặng quà|quà tặng|quyên góp|ủng hộ/i;
+            var actionLabel = new RegExp(
+                'gift|donat|super chat|super sticker|thanks|'
+                    + 'tặng quà|quà tặng|quyên góp|ủng hộ',
+                'i'
+            );
             controls.forEach(function (control) {
                 var label = [
                     control.getAttribute('aria-label') || '',
