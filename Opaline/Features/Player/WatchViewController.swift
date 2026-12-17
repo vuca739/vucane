@@ -180,7 +180,7 @@ final class WatchViewController: UIViewController {
     /// Last screen size used for expensive layout configuration; keyboard-only
     /// layout callbacks should not reconfigure the player and related grid.
     var lastConfiguredLayoutSize: CGSize?
-    var lastConfiguredLayoutIsLandscape: Bool?
+    var lastLayoutLandscape = false
     var playerTopConstraint: NSLayoutConstraint?
     var playerLeadingConstraint: NSLayoutConstraint?
     var playerTrailingConstraint: NSLayoutConstraint?
