@@ -302,7 +302,10 @@ extension WatchViewController {
                 view.layoutIfNeeded()
             },
             completion: { [weak self] _ in
-                self?.updateLayoutForSize()
+                // UIKit's collection bounds settle after the transition; keep
+                // this one deliberate final pass even when the requested size
+                // matches the size seen during the animation.
+                self?.updateLayoutForSize(force: true)
             }
         )
     }
