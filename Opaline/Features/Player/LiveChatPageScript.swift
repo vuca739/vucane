@@ -18,8 +18,8 @@ enum LiveChatPageScript {
         }
         meta.content = 'width=device-width, initial-scale=1, maximum-scale=1';
 
-        // Scale the chat content, not the root viewport: zooming <html>
-        // can clip the right edge and break the embedded chat's scrolling.
+        // Keep the page at its natural size. Message text is enlarged inside
+        // each renderer's own shadow root below, avoiding viewport clipping.
         var style = document.getElementById('opaline-chat-theme');
         if (!style) {
             style = document.createElement('style');
@@ -27,8 +27,7 @@ enum LiveChatPageScript {
             head.appendChild(style);
         }
         style.textContent =
-            'html { zoom: 1.45; background: #000 !important; }'
-            + 'body { background: #000 !important; }';
+            'html, body { background: #000 !important; }';
 
         // Hide only the live-chat gift/donation actions. YouTube renders
         // parts of the composer in shadow roots, so apply the same targeted
@@ -83,6 +82,32 @@ enum LiveChatPageScript {
                 + ' { background-color: #000 !important; }'
                 + ' yt-live-chat-text-message-renderer'
                 + ' { padding-top: 3px !important; padding-bottom: 3px !important; }';
+
+            // A shadow-root stylesheet cannot select through its host. Target
+            // the renderer's internal #message node in that renderer's scope.
+            var rendererHosts = [
+                'yt-live-chat-text-message-renderer',
+                'yt-live-chat-paid-message-renderer',
+                'yt-live-chat-membership-item-renderer'
+            ];
+            var hostName = scope.host && scope.host.localName;
+            if (rendererHosts.indexOf(hostName) !== -1) {
+                chatCSS +=
+                    ' #message { font-size: 1.3em !important;'
+                    + ' line-height: 1.35 !important; }'
+                    + ' #message * { font-size: inherit !important; }';
+            } else if (!scope.host) {
+                // Fallback for versions that render message markup in light DOM.
+                chatCSS +=
+                    ' yt-live-chat-text-message-renderer #message,'
+                    + ' yt-live-chat-paid-message-renderer #message,'
+                    + ' yt-live-chat-membership-item-renderer #message'
+                    + ' { font-size: 1.3em !important; line-height: 1.35 !important; }'
+                    + ' yt-live-chat-text-message-renderer #message *,'
+                    + ' yt-live-chat-paid-message-renderer #message *,'
+                    + ' yt-live-chat-membership-item-renderer #message *'
+                    + ' { font-size: inherit !important; }';
+            }
             if (chatStyle.textContent !== chatCSS) {
                 chatStyle.textContent = chatCSS;
             }
