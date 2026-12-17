@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
         with:
@@ -37,12 +37,15 @@ jobs:
           sudo install -m 755 "$RUNNER_TEMP/swiftlint/swiftlint" "$(brew --prefix)/bin/swiftlint"
           swiftlint version
 
-      # make_ipa.sh signs with ldid instead of codesign (issue #32). The runner
-      # image ships homebrew-core's ldid, which has no -S flag.
+      # Use the Apple Silicon runner: Homebrew has bottles for this formula
+      # there, while the Intel runner fell back to source builds and timed out
+      # fetching automake. The Procursus variant is required because make_ipa.sh
+      # uses ldid's -S flag, which the runner's stock ldid does not support.
       - name: Install ldid-procursus
         run: |
+          test "$(uname -m)" = "arm64"
           brew unlink ldid 2>/dev/null || true
-          brew install ldid-procursus
+          brew install --force-bottle ldid-procursus
           ldid 2>&1 | head -1
 
       - name: Configure local build settings
