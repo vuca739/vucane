@@ -39,6 +39,13 @@ enum LiveChannelFilter {
 
     private typealias Scores = (ids: [String: Int], names: [String: Int])
 
+    private struct RankedShelf {
+        let shelf: FeedShelf
+        let videos: [Video]
+        let priority: Int
+        let originalOrder: Int
+    }
+
     /// Loads local caches only; this does not make extra network requests.
     static func loadPreferences(completion: @escaping (Preferences) -> Void) {
         let cache = AppCache.shared
@@ -162,13 +169,6 @@ enum LiveChannelFilter {
         if !key.isEmpty {
             names[key, default: 0] += points
         }
-    }
-
-    private struct RankedShelf {
-        let shelf: FeedShelf
-        let videos: [Video]
-        let priority: Int
-        let originalOrder: Int
     }
 
     /// Sorts shelf groups and videos by relevance, retaining each token.
