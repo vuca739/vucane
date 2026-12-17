@@ -276,4 +276,3 @@ extension WatchViewController {
         NSLayoutConstraint.activate(relatedSlot.landscape)
     }
 }
-
