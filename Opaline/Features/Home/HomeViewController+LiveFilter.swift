@@ -177,8 +177,8 @@ enum LiveChannelFilter {
         let shelves = page.shelves
             ?? [FeedShelf(title: nil, count: page.videos.count)]
         let groups = rankedShelves(shelves, videos: page.videos, scores: scores)
-        result.videos = groups.flatMap(\\.videos)
-        result.shelves = groups.map(\\.shelf)
+        result.videos = groups.flatMap(\.videos)
+        result.shelves = groups.map(\.shelf)
         return result
     }
 
@@ -227,7 +227,7 @@ enum LiveChannelFilter {
             let left = score(lhs.element, scores: scores)
             let right = score(rhs.element, scores: scores)
             return left == right ? lhs.offset < rhs.offset : left > right
-        }.map(\\.element)
+        }.map(\.element)
     }
 
     private static func score(_ video: Video, scores: Scores) -> Int {
