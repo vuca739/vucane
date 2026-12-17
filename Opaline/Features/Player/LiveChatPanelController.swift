@@ -155,6 +155,67 @@ private final class LiveChatWebContainer: UIScrollView {
         style.textContent =
             'html, body { background: #000 !important; }'
             + 'body { zoom: 1; min-height: 100vh; width: 100%; }';
+
+        // Hide only the live-chat gift/donation actions. YouTube renders
+        // parts of the composer in shadow roots, so apply the same targeted
+        // pass there as those controls are added asynchronously.
+        var observedRoots = new WeakSet();
+        var scanScheduled = false;
+        function scanChatRoot(scope) {
+            if (!scope || !scope.querySelectorAll) return;
+            if (!observedRoots.has(scope)) {
+                observedRoots.add(scope);
+                new MutationObserver(scheduleChatScan).observe(scope, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ['aria-label', 'title', 'data-tooltip-text']
+                });
+            }
+
+            var chatStyle = scope.querySelector('#opaline-chat-controls-theme');
+            if (!chatStyle) {
+                chatStyle = document.createElement('style');
+                chatStyle.id = 'opaline-chat-controls-theme';
+                (scope.head || scope).appendChild(chatStyle);
+            }
+            chatStyle.textContent =
+                '#input-panel, #input-panel-background, #picker-buttons,'
+                + ' #message-input, yt-live-chat-message-input-renderer'
+                + ' { background-color: #000 !important; }';
+
+            var controls = scope.querySelectorAll(
+                'button, [role="button"], yt-icon-button, yt-button-shape,'
+                + ' tp-yt-paper-button, ytd-button-renderer'
+            );
+            var actionLabel =
+                /gift|donat|super chat|super sticker|\bthanks\b|tặng quà|quà tặng|quyên góp|ủng hộ/i;
+            controls.forEach(function (control) {
+                var label = [
+                    control.getAttribute('aria-label') || '',
+                    control.getAttribute('title') || '',
+                    control.getAttribute('data-tooltip-text') || '',
+                    control.innerText || control.textContent || ''
+                ].join(' ');
+                if (actionLabel.test(label)) {
+                    control.style.setProperty('display', 'none', 'important');
+                }
+            });
+
+            scope.querySelectorAll('*').forEach(function (element) {
+                if (element.shadowRoot) scanChatRoot(element.shadowRoot);
+            });
+        }
+
+        function scheduleChatScan() {
+            if (scanScheduled) return;
+            scanScheduled = true;
+            window.requestAnimationFrame(function () {
+                scanScheduled = false;
+                scanChatRoot(document);
+            });
+        }
+        scanChatRoot(document);
     })();
     """
 
