@@ -13,7 +13,10 @@ extension WatchViewController {
         return 2
     }
 
-    func updateLayoutForSize(_ size: CGSize? = nil) {
+    func updateLayoutForSize(
+        _ size: CGSize? = nil,
+        force: Bool = false
+    ) {
         // While in fullscreen the player view lives in the window, not in our
         // view hierarchy — skip layout until the user exits fullscreen.
         guard fullscreenSnapshot == nil else {
@@ -21,14 +24,32 @@ extension WatchViewController {
         }
         let resolved = size ?? view.bounds.size
         let isLandscape = resolved.width > resolved.height
+        let previousSize = lastConfiguredLayoutSize
+        let sizeChanged = previousSize == nil
+            || abs((previousSize?.width ?? 0) - resolved.width) > 0.5
+            || abs((previousSize?.height ?? 0) - resolved.height) > 0.5
+        let orientationChanged = lastConfiguredLayoutIsLandscape != isLandscape
 
-        // Deliberately unconditional. Gating this on "the size changed"
-        // looks safe and is not: the rotation's completion pass re-runs it
-        // at the same size precisely to catch the collection view's bounds
-        // once they have settled (see `computeItemSize`). Skipping it left
-        // the related container sized from the pre-rotation width, i.e. a
-        // half-screen gap under the comments.
-        reconfigureLayout(isLandscape: isLandscape, resolved: resolved)
+        // Keyboard presentation causes repeated layout callbacks while the
+        // watch view's bounds normally stay the same. Do the expensive
+        // collection/constraint reconfiguration only for a real size change.
+        // Rotation completion explicitly forces one settled-bounds pass.
+        if force || sizeChanged || orientationChanged {
+            reconfigureLayout(isLandscape: isLandscape, resolved: resolved)
+            lastConfiguredLayoutSize = resolved
+            lastConfiguredLayoutIsLandscape = isLandscape
+        } else {
+            // Sheet state can change without the screen changing size.
+            layoutSheet(isLandscape: isLandscape)
+            let layout = isLandscape
+                ? landscapeRelatedLayout
+                : portraitRelatedLayout
+            updateRelatedHeight(
+                layout: layout,
+                isLandscape: isLandscape,
+                itemHeight: layout.itemSize.height
+            )
+        }
 
         // These are cheap and must run on every pass.
         relatedCollectionView.backgroundColor = ThemeManager.shared.background
