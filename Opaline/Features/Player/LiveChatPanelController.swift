@@ -216,7 +216,8 @@ private final class LiveChatWebContainer: UIScrollView {
                 + ' tp-yt-paper-button, ytd-button-renderer'
             );
             var actionLabel =
-                /gift|donat|super chat|super sticker|\\bthanks\\b|tặng quà|quà tặng|quyên góp|ủng hộ/i;
+                /gift|donat|super chat|super sticker|\\bthanks\\b|
+                tặng quà|quà tặng|quyên góp|ủng hộ/i;
             controls.forEach(function (control) {
                 var label = [
                     control.getAttribute('aria-label') || '',
