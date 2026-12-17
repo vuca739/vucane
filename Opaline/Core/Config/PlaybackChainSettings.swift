@@ -56,8 +56,23 @@ enum PlaybackChainSettings {
         isSignedIn: Bool = OAuthClient.shared.isSignedIn
     ) -> [PlaybackStep] {
         let on = enabled
-        return order
-            .compactMap { registry.step(id: $0) }
+        let configured = order.compactMap { registry.step(id: $0) }
+        // The stock order is anonymous-first for reach, but a signed-in
+        // account should get the authenticated TV path before anonymous
+        // clients when YouTube challenges the visitor identity. Keep any
+        // user-customized order untouched.
+        let preferred: [PlaybackStep]
+        if isSignedIn,
+           order == defaultOrder,
+           let tvIndex = configured.firstIndex(where: { $0.id == "tv.sabr" }) {
+            var reordered = configured
+            let tvStep = reordered.remove(at: tvIndex)
+            reordered.insert(tvStep, at: 0)
+            preferred = reordered
+        } else {
+            preferred = configured
+        }
+        return preferred
             .filter { on.contains($0.id) }
             .filter { isSignedIn || !$0.requiresSignIn }
     }
