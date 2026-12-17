@@ -179,10 +179,13 @@ private final class LiveChatWebContainer: UIScrollView {
                 chatStyle.id = 'opaline-chat-controls-theme';
                 (scope.head || scope).appendChild(chatStyle);
             }
-            chatStyle.textContent =
+            var chatCSS =
                 '#input-panel, #input-panel-background, #picker-buttons,'
                 + ' #message-input, yt-live-chat-message-input-renderer'
                 + ' { background-color: #000 !important; }';
+            if (chatStyle.textContent !== chatCSS) {
+                chatStyle.textContent = chatCSS;
+            }
 
             var controls = scope.querySelectorAll(
                 'button, [role="button"], yt-icon-button, yt-button-shape,'
