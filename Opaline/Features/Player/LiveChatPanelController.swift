@@ -154,7 +154,7 @@ private final class LiveChatWebContainer: UIScrollView {
         }
         style.textContent =
             'html, body { background: #000 !important; }'
-            + 'body { zoom: 1; min-height: 100vh; width: 100%; }';
+            + 'body { zoom: 1.1; min-height: 90.9vh; width: 90.9%; }';
 
         // Hide only the live-chat gift/donation actions. YouTube renders
         // parts of the composer in shadow roots, so apply the same targeted
