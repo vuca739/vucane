@@ -29,8 +29,9 @@ enum LiveChatPageScript {
         style.textContent =
             'html, body { background: #000 !important; }';
 
-        // Observe YouTube's chat and composer shadow roots so styling also
-        // applies when the composer controls are inserted asynchronously.
+        // Hide only the live-chat gift/donation actions. YouTube renders
+        // parts of the composer in shadow roots, so apply the same targeted
+        // pass there as those controls are added asynchronously.
         var observedRoots = new WeakSet();
         var scanScheduled = false;
         function scanChatRoot(scope, insideComposer) {
@@ -84,14 +85,6 @@ enum LiveChatPageScript {
                 '#input-panel, #input-panel-background, #picker-buttons,'
                 + ' #message-input, yt-live-chat-message-input-renderer'
                 + ' { background-color: #000 !important; }'
-                + ' #picker-buttons { display: flex !important;'
-                + ' flex-flow: row nowrap !important;'
-                + ' align-items: center !important;'
-                + ' justify-content: flex-end !important;'
-                + ' gap: 8px !important; }'
-                + ' #picker-buttons > * { flex: 0 0 auto !important;'
-                + ' align-self: center !important;'
-                + ' margin-top: 0 !important; margin-bottom: 0 !important; }'
                 + ' yt-live-chat-text-message-renderer'
                 + ' { padding-top: 3px !important; padding-bottom: 3px !important; }';
 
@@ -123,6 +116,27 @@ enum LiveChatPageScript {
             if (chatStyle.textContent !== chatCSS) {
                 chatStyle.textContent = chatCSS;
             }
+
+            var controls = scope.querySelectorAll(
+                'button, [role="button"], yt-icon-button, yt-button-shape,'
+                + ' tp-yt-paper-button, ytd-button-renderer'
+            );
+            var actionLabel = new RegExp(
+                'gift|donat|super chat|super sticker|thanks|'
+                    + 'tặng quà|quà tặng|quyên góp|ủng hộ',
+                'i'
+            );
+            controls.forEach(function (control) {
+                var label = [
+                    control.getAttribute('aria-label') || '',
+                    control.getAttribute('title') || '',
+                    control.getAttribute('data-tooltip-text') || '',
+                    control.innerText || control.textContent || ''
+                ].join(' ');
+                if (actionLabel.test(label)) {
+                    control.style.setProperty('display', 'none', 'important');
+                }
+            });
 
             scope.querySelectorAll('*').forEach(function (element) {
                 if (element.shadowRoot) {
