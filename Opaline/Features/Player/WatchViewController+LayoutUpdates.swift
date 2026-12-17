@@ -28,7 +28,7 @@ extension WatchViewController {
         let sizeChanged = previousSize == nil
             || abs((previousSize?.width ?? 0) - resolved.width) > 0.5
             || abs((previousSize?.height ?? 0) - resolved.height) > 0.5
-        let orientationChanged = lastConfiguredLayoutIsLandscape != isLandscape
+        let orientationChanged = lastLayoutLandscape != isLandscape
 
         // Keyboard presentation causes repeated layout callbacks while the
         // watch view's bounds normally stay the same. Do the expensive
@@ -39,18 +39,25 @@ extension WatchViewController {
             lastConfiguredLayoutSize = resolved
             lastConfiguredLayoutIsLandscape = isLandscape
         } else {
-            // Sheet state can change without the screen changing size.
-            layoutSheet(isLandscape: isLandscape)
-            let layout = isLandscape
-                ? landscapeRelatedLayout
-                : portraitRelatedLayout
-            updateRelatedHeight(
-                layout: layout,
-                isLandscape: isLandscape,
-                itemHeight: layout.itemSize.height
-            )
+            updateUnchangedLayout(isLandscape: isLandscape)
         }
+        bringLayoutSubviewsToFront(isLandscape: isLandscape)
+    }
 
+    private func updateUnchangedLayout(isLandscape: Bool) {
+        // Sheet state can change without the screen changing size.
+        layoutSheet(isLandscape: isLandscape)
+        let layout = isLandscape
+            ? landscapeRelatedLayout
+            : portraitRelatedLayout
+        updateRelatedHeight(
+            layout: layout,
+            isLandscape: isLandscape,
+            itemHeight: layout.itemSize.height
+        )
+    }
+
+    private func bringLayoutSubviewsToFront(isLandscape: Bool) {
         // These are cheap and must run on every pass.
         relatedCollectionView.backgroundColor = ThemeManager.shared.background
         if !isLandscape {
@@ -270,43 +277,3 @@ extension WatchViewController {
     }
 }
 
-// MARK: - Rotation
-
-extension WatchViewController {
-    override func viewWillTransition(
-        to size: CGSize,
-        with coordinator:
-        UIViewControllerTransitionCoordinator
-    ) {
-        super.viewWillTransition(
-            to: size,
-            with: coordinator
-        )
-        coordinator.animate(
-            alongsideTransition: { [weak self] _ in
-                guard let self else {
-                    return
-                }
-                // On iPhone landscape *is* fullscreen: the rotation itself
-                // drives entering and leaving it.
-                syncFullscreenWithRotation(isLandscape: size.width > size.height)
-                // While in fullscreen the player view lives directly in the
-                // window; keep its frame in sync with the rotating window.
-                if fullscreenSnapshot != nil,
-                   let window = view.window {
-                    videoPlayerView?.frame = window.bounds
-                    videoPlayerView?.setNeedsLayout()
-                } else {
-                    updateLayoutForSize(size)
-                }
-                view.layoutIfNeeded()
-            },
-            completion: { [weak self] _ in
-                // UIKit's collection bounds settle after the transition; keep
-                // this one deliberate final pass even when the requested size
-                // matches the size seen during the animation.
-                self?.updateLayoutForSize(force: true)
-            }
-        )
-    }
-}
