@@ -206,7 +206,23 @@ private final class LiveChatWebContainer: UIScrollView {
             var chatCSS =
                 '#input-panel, #input-panel-background, #picker-buttons,'
                 + ' #message-input, yt-live-chat-message-input-renderer'
-                + ' { background-color: #000 !important; }';
+                + ' { background-color: #000 !important; }'
+                + ' yt-live-chat-text-message-renderer #message,'
+                + ' yt-live-chat-text-message-renderer #message *,'
+                + ' yt-live-chat-paid-message-renderer #message,'
+                + ' yt-live-chat-paid-message-renderer #message *,'
+                + ' yt-live-chat-membership-item-renderer #message,'
+                + ' yt-live-chat-membership-item-renderer #message *'
+                + ' { font-size: 13px !important; line-height: 1.35 !important; }'
+                + ' yt-live-chat-text-message-renderer #author-name,'
+                + ' yt-live-chat-text-message-renderer #author-name *,'
+                + ' yt-live-chat-author-chip #author-name,'
+                + ' yt-live-chat-author-chip #author-name *'
+                + ' { font-size: 12px !important; }'
+                + ' yt-live-chat-text-message-renderer #timestamp'
+                + ' { font-size: 10px !important; }'
+                + ' yt-live-chat-text-message-renderer'
+                + ' { padding-top: 3px !important; padding-bottom: 3px !important; }';
             if (chatStyle.textContent !== chatCSS) {
                 chatStyle.textContent = chatCSS;
             }
