@@ -31,13 +31,13 @@ extension HomeViewController {
 // MARK: - Ranking
 
 enum LiveChannelFilter {
+    private typealias Scores = (ids: [String: Int], names: [String: Int])
+
     struct Preferences {
         let subscribed: [SubscribedChannel]
         let history: [Video]
         let subscriptionVideos: [Video]
     }
-
-    private typealias Scores = (ids: [String: Int], names: [String: Int])
 
     private struct RankedShelf {
         let shelf: FeedShelf
@@ -120,38 +120,29 @@ enum LiveChannelFilter {
 
     /// Scores IDs first and uses channel names when IDs are unavailable.
     private static func channelScores(_ preferences: Preferences) -> Scores {
-        var ids: [String: Int] = [:]
-        var names: [String: Int] = [:]
+        var scores: Scores = (ids: [:], names: [:])
         for channel in preferences.subscribed {
-            add(
-                1_000,
-                id: channel.id,
-                name: channel.title,
-                ids: &ids,
-                names: &names
-            )
+            add(1_000, id: channel.id, name: channel.title, to: &scores)
         }
         for video in preferences.subscriptionVideos {
-            add(800, video: video, ids: &ids, names: &names)
+            add(800, video: video, to: &scores)
         }
         for video in preferences.history {
-            add(500, video: video, ids: &ids, names: &names)
+            add(500, video: video, to: &scores)
         }
-        return (ids, names)
+        return scores
     }
 
     private static func add(
         _ points: Int,
         video: Video,
-        ids: inout [String: Int],
-        names: inout [String: Int]
+        to scores: inout Scores
     ) {
         add(
             points,
             id: video.channelId,
             name: video.channelName,
-            ids: &ids,
-            names: &names
+            to: &scores
         )
     }
 
@@ -159,15 +150,14 @@ enum LiveChannelFilter {
         _ points: Int,
         id: String?,
         name: String,
-        ids: inout [String: Int],
-        names: inout [String: Int]
+        to scores: inout Scores
     ) {
         if let id, !id.isEmpty {
-            ids[id, default: 0] += points
+            scores.ids[id, default: 0] += points
         }
         let key = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !key.isEmpty {
-            names[key, default: 0] += points
+            scores.names[key, default: 0] += points
         }
     }
 
@@ -239,11 +229,13 @@ enum LiveChannelFilter {
     }
 
     private static func rankedSegment(_ videos: [Video], scores: Scores) -> [Video] {
-        videos.enumerated().sorted { lhs, rhs in
-            let left = score(lhs.element, scores: scores)
-            let right = score(rhs.element, scores: scores)
-            return left == right ? lhs.offset < rhs.offset : left > right
-        }.map(\.element)
+        videos.enumerated()
+            .sorted { lhs, rhs in
+                let left = score(lhs.element, scores: scores)
+                let right = score(rhs.element, scores: scores)
+                return left == right ? lhs.offset < rhs.offset : left > right
+            }
+            .map(\.element)
     }
 
     private static func score(_ video: Video, scores: Scores) -> Int {
