@@ -31,6 +31,7 @@ enum LiveChatPageScript {
 
         // Observe chat and composer roots without changing control visibility.
         var observedRoots = new WeakSet();
+        var observedComposerInputs = new WeakSet();
         var scanScheduled = false;
         function scanChatRoot(scope, insideComposer) {
             if (!scope || !scope.querySelectorAll) return;
@@ -73,6 +74,28 @@ enum LiveChatPageScript {
                 });
             }
 
+            if (composerScope) {
+                var composerInput = scope.querySelector('#input');
+                var inputPlaceholder = scope.querySelector('#input-placeholder');
+                if (composerInput && inputPlaceholder) {
+                    var syncInputPlaceholder = function () {
+                        var enteredText = String(
+                            composerInput.value || composerInput.textContent || ''
+                        ).trim().length > 0;
+                        if (enteredText) {
+                            inputPlaceholder.style.setProperty('display', 'none', 'important');
+                        } else {
+                            inputPlaceholder.style.removeProperty('display');
+                        }
+                    };
+                    syncInputPlaceholder();
+                    if (!observedComposerInputs.has(composerInput)) {
+                        observedComposerInputs.add(composerInput);
+                        composerInput.addEventListener('input', syncInputPlaceholder);
+                    }
+                }
+            }
+
             var chatStyle = scope.querySelector('#opaline-chat-controls-theme');
             if (!chatStyle) {
                 chatStyle = document.createElement('style');
@@ -96,8 +119,8 @@ enum LiveChatPageScript {
             var hostName = scope.host && scope.host.localName;
             if (rendererHosts.indexOf(hostName) !== -1) {
                 chatCSS +=
-                    ' #message { font-size: 1.3em !important;'
-                    + ' line-height: 1.35 !important; }'
+                    ' #message { font-size: 1em !important;'
+                    + ' line-height: normal !important; }'
                     + ' #message * { font-size: inherit !important; }';
             } else if (!scope.host) {
                 // Fallback for versions that render message markup in light DOM.
@@ -105,7 +128,7 @@ enum LiveChatPageScript {
                     ' yt-live-chat-text-message-renderer #message,'
                     + ' yt-live-chat-paid-message-renderer #message,'
                     + ' yt-live-chat-membership-item-renderer #message'
-                    + ' { font-size: 1.3em !important; line-height: 1.35 !important; }'
+                    + ' { font-size: 1em !important; line-height: normal !important; }'
                     + ' yt-live-chat-text-message-renderer #message *,'
                     + ' yt-live-chat-paid-message-renderer #message *,'
                     + ' yt-live-chat-membership-item-renderer #message *'
