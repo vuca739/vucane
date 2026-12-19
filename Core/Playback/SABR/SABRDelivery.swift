@@ -121,6 +121,18 @@ final class SABRDelivery: StreamDelivery {
         info.serverAbrStreamingURL != nil && info.videoPlaybackUstreamerConfig != nil
     }
 
+    /// Converts a persisted playhead without trapping on NaN or an extreme value.
+    private static func startMilliseconds(_ seconds: Double?) -> Int {
+        guard let seconds, seconds.isFinite, seconds > 0 else {
+            return 0
+        }
+        let milliseconds = seconds * 1_000
+        guard milliseconds.isFinite, milliseconds < Double(Int.max) else {
+            return Int.max
+        }
+        return Int(milliseconds)
+    }
+
     /// The two init requests an open needs: each format's opening, with the
     /// other one declined.
     ///
@@ -131,7 +143,7 @@ final class SABRDelivery: StreamDelivery {
         let audio = formatInfo(request.audio)
         let video = formatInfo(request.video)
         let audioEnd = request.info.dashAudioFormat?.indexRangeEnd ?? 0
-        let startMs = Int((request.resumeAt ?? 0) * 1_000)
+        let startMs = Self.startMilliseconds(request.resumeAt)
         return [
             SABRSegmentRequest(
                 format: video,
