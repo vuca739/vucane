@@ -29,6 +29,8 @@ struct SABRIdentity {
     /// call named; the anonymous clients send none, which is why they play
     /// without minting anything.
     let poToken: Data?
+    /// Visitor identity returned by the same client's Player Response.
+    let visitorData: String?
 }
 
 /// Builds `VideoPlaybackAbrRequest` bodies.
