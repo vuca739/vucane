@@ -26,16 +26,14 @@ extension WatchViewController {
             return
         }
 
-        if isSABRHTTP404 {
+        if isSABRUnavailable {
             AppLog.player(
-                "SABR local segment 404 — advancing to next source; "
+                "SABR upstream segment unavailable — refreshing player response; "
                     + "source=\(sourceName.isEmpty ? "unknown" : sourceName), status=\(statusCode)"
             )
-            // A loopback 404 means SABR failed to supply the requested media,
-            // not that the player response merely needs a fresh URL. Retrying
-            // the same SABR session repeats the same empty segment; move on
-            // while recoverPlayback preserves the current playhead.
-            recoverPlayback(advanceToNextSource: true)
+            // The same client gets a fresh /player response on recovery; the
+            // watch controller preserves lastPlaybackPosition for the new item.
+            recoverPlayback()
             return
         }
 
