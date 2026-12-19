@@ -86,7 +86,7 @@ final class SABRContextStore {
 
     private func applyUpdate(_ payload: Data) {
         let fields = Protobuf.parse(payload)
-        guard let type = fields.number(Field.updateType), type >= 0,
+        guard let type = fields.number(Field.updateType), type >= 0, type <= Int(Int32.max),
               let value = fields.data(Field.updateValue) else { return }
         let sendByDefault = fields.number(Field.sendByDefault) == 1
         let writePolicy = fields.number(Field.writePolicy) ?? 0
@@ -113,7 +113,7 @@ final class SABRContextStore {
                     var offset = 0
                     while offset < packed.count {
                         guard let (value, next) = Protobuf.readVarint(packed, offset),
-                              value <= UInt64(Int.max), next > offset else {
+                              value <= UInt64(Int32.max), next > offset else {
                             break
                         }
                         types.append(Int(value))
