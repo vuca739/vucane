@@ -128,14 +128,17 @@ extension InnertubeVideoSource {
         guard client.name == "VISIONOS" else {
             return false
         }
-        return info.allDashVideoFormats.contains { format in
-            let queryItems = URLComponents(
-                url: format.url,
-                resolvingAgainstBaseURL: false
-            )?.queryItems ?? []
-            return queryItems.contains {
-                $0.name == "pcm2" && $0.value == "yes"
-            }
+        return info.allDashVideoFormats.contains(where: hasAttestationMarker)
+            || info.allDashAudioFormats.contains(where: hasAttestationMarker)
+    }
+
+    private func hasAttestationMarker(_ format: DashFormatInfo) -> Bool {
+        let queryItems = URLComponents(
+            url: format.url,
+            resolvingAgainstBaseURL: false
+        )?.queryItems ?? []
+        return queryItems.contains {
+            $0.name == "pcm2" && $0.value == "yes"
         }
     }
 }
