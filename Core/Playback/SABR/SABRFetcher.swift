@@ -60,8 +60,13 @@ final class SABRFetcher {
     private var requestTimeout: TimeInterval = 20
     private var stopped = false
     private var sessionGeneration = 0
-    private var reloadInProgress = false
-    private var reloadWaiters: [((Result<(URL, Data), Error>) -> Void)] = []
+    private struct ReloadBatch {
+        let token: String
+        var completions: [(Result<(URL, Data), Error>) -> Void]
+    }
+
+    private var activeReload: ReloadBatch?
+    private var queuedReloads: [ReloadBatch] = []
 
     init(
         transport: HTTPTransport,
@@ -93,31 +98,55 @@ final class SABRFetcher {
         lock.unlock()
     }
 
-    /// Coalesces simultaneous part-46 directives into one /player request.
+    /// Coalesces identical part-46 directives, while serializing different
+    /// tokens. A response for one token must never satisfy another token's
+    /// reload request.
     func reloadSession(
         token: String,
         completion: @escaping (Result<(URL, Data), Error>) -> Void
     ) {
         lock.lock()
-        if reloadInProgress {
-            reloadWaiters.append(completion)
+        if var active = activeReload, active.token == token {
+            active.completions.append(completion)
+            activeReload = active
             lock.unlock()
             return
         }
-        reloadInProgress = true
-        let handler = reloadHandler
-        lock.unlock()
-
-        guard !isStopped, let handler else {
-            completeReload(.failure(SABRError.server(
-                "SABR player reload handler unavailable or session stopped"
-            )), completion: completion)
+        if var queued = queuedReloads.last, queued.token == token {
+            queued.completions.append(completion)
+            queuedReloads[queuedReloads.count - 1] = queued
+            lock.unlock()
             return
         }
-        handler(token) { [weak self] result in
+        let batch = ReloadBatch(token: token, completions: [completion])
+        let shouldStart = activeReload == nil
+        if shouldStart {
+            activeReload = batch
+        } else {
+            queuedReloads.append(batch)
+        }
+        lock.unlock()
+
+        if shouldStart {
+            performReload(batch)
+        }
+    }
+
+    private func performReload(_ batch: ReloadBatch) {
+        guard !isStopped, let handler = reloadHandler else {
+            finishReload(
+                batch,
+                result: .failure(SABRError.server(
+                    "SABR player reload handler unavailable or session stopped"
+                ))
+            )
+            return
+        }
+
+        handler(batch.token) { [weak self] result in
             guard let self else { return }
             guard !self.isStopped else {
-                self.completeReload(.failure(SABRError.stalled), completion: completion)
+                self.finishReload(batch, result: .failure(SABRError.stalled))
                 return
             }
             if case .success(let session) = result {
@@ -133,21 +162,29 @@ final class SABRFetcher {
                 self.contextStore.reset()
                 self.lock.unlock()
             }
-            self.completeReload(result, completion: completion)
+            self.finishReload(batch, result: result)
         }
     }
 
-    private func completeReload(
-        _ result: Result<(URL, Data), Error>,
-        completion: @escaping (Result<(URL, Data), Error>) -> Void
+    private func finishReload(
+        _ batch: ReloadBatch,
+        result: Result<(URL, Data), Error>
     ) {
         lock.lock()
-        reloadInProgress = false
-        let waiters = reloadWaiters
-        reloadWaiters.removeAll()
+        // Ignore a late completion from a batch that is no longer active.
+        guard activeReload?.token == batch.token else {
+            lock.unlock()
+            return
+        }
+        let completions = activeReload?.completions ?? batch.completions
+        activeReload = queuedReloads.isEmpty ? nil : queuedReloads.removeFirst()
+        let next = activeReload
         lock.unlock()
-        completion(result)
-        waiters.forEach { $0(result) }
+
+        completions.forEach { $0(result) }
+        if let next {
+            performReload(next)
+        }
     }
 
     /// The bytes of one segment, or an error. Runs one POST; the response is
