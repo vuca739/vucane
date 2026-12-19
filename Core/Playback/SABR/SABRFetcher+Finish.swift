@@ -41,6 +41,7 @@ extension SABRFetcher {
             retryOrFailMissingMedia(
                 collector,
                 retryCount: context.protectionRetryCount,
+                reloadRetryCount: context.reloadRetryCount,
                 completion: completion
             )
             return
@@ -56,7 +57,7 @@ extension SABRFetcher {
         retryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        guard retryCount < 2, let reloadHandler else {
+        guard !isStopped, retryCount < 2, let reloadHandler else {
             completion(.failure(SABRError.server(
                 "SABR player reload retry limit reached or unavailable"
             )))
@@ -64,7 +65,7 @@ extension SABRFetcher {
         }
         AppLog.hls("sabr: reloading player response (\(retryCount + 1)/2)")
         reloadHandler(token) { [weak self] result in
-            guard let self else { return }
+            guard let self, !self.isStopped else { return }
             switch result {
             case .failure(let error):
                 completion(.failure(error))
@@ -127,6 +128,7 @@ extension SABRFetcher {
             collector.request,
             protectionRetryCount: context.protectionRetryCount,
             redirectCount: context.redirectCount + 1,
+            reloadRetryCount: context.reloadRetryCount,
             completion: completion
         )
         return true
@@ -151,6 +153,7 @@ extension SABRFetcher {
     private func retryOrFailMissingMedia(
         _ collector: SABRSegmentCollector,
         retryCount: Int,
+        reloadRetryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         AppLog.hls("sabr \(collector.noMediaLine)")
@@ -170,6 +173,7 @@ extension SABRFetcher {
             self?.fetch(
                 collector.request,
                 protectionRetryCount: retryCount + 1,
+                reloadRetryCount: reloadRetryCount,
                 completion: completion
             )
         }

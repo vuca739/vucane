@@ -69,6 +69,12 @@ final class SABRFetcher {
         self.identity = identity
     }
 
+    var isStopped: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return stopped
+    }
+
     func stop() {
         lock.lock()
         stopped = true
