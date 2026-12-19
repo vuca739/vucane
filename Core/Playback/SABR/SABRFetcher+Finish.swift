@@ -92,6 +92,15 @@ extension SABRFetcher {
             )
             return
         }
+        guard isCurrentSession(context.sessionGeneration) else {
+            fetch(
+                collector.request,
+                protectionRetryCount: 0,
+                reloadRetryCount: context.reloadRetryCount,
+                completion: completion
+            )
+            return
+        }
         logDelivery(data, collector: collector, started: context.started)
         completion(.success(data))
     }
