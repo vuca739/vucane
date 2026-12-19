@@ -47,10 +47,23 @@ extension InnertubeClient {
             token: request.token,
             visitorData: request.visitorData
         )
-        let playerURL = "\(baseURL)\(request.client.playerURL)"
+        sendDirectPlaybackRequest(
+            request,
+            body: body,
+            headers: headers,
+            completion: completion
+        )
+    }
+
+    private func sendDirectPlaybackRequest(
+        _ request: DirectPlaybackRequest,
+        body: [String: Any],
+        headers: [String: String],
+        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
+    ) {
         var hitBotCheck = false
         execute(
-            urlString: playerURL,
+            urlString: "\(baseURL)\(request.client.playerURL)",
             body: body,
             headers: headers,
             cancellationToken: request.cancellationToken,
