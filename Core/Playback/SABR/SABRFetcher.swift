@@ -390,6 +390,19 @@ final class SABRFetcher {
         return true
     }
 
+    func recordDeliveredRange(
+        _ range: SABRBufferedRange,
+        sessionGeneration expectedGeneration: Int
+    ) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !stopped, sessionGeneration == expectedGeneration else {
+            return false
+        }
+        lastSegment[range.format.itag] = range
+        return true
+    }
+
     private func stateFor(_ request: SABRSegmentRequest) -> RequestState {
         lock.lock()
         defer { lock.unlock() }

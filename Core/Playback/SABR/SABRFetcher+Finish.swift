@@ -82,7 +82,16 @@ extension SABRFetcher {
             )
             return
         }
-        recordDeliveredRange(for: collector)
+        if let range = collector.deliveredRange,
+           !recordDeliveredRange(range, sessionGeneration: context.sessionGeneration) {
+            fetch(
+                collector.request,
+                protectionRetryCount: 0,
+                reloadRetryCount: context.reloadRetryCount,
+                completion: completion
+            )
+            return
+        }
         logDelivery(data, collector: collector, started: context.started)
         completion(.success(data))
     }
@@ -166,15 +175,6 @@ extension SABRFetcher {
         AppLog.hls(
             "sabr \(collector.label) -> \(data.count)B of \(collector.received)B in \(elapsed)ms"
         )
-    }
-
-    private func recordDeliveredRange(for collector: SABRSegmentCollector) {
-        guard let range = collector.deliveredRange else {
-            return
-        }
-        lock.lock()
-        lastSegment[collector.request.format.itag] = range
-        lock.unlock()
     }
 
     private func retryOrFailMissingMedia(
