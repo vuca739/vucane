@@ -107,7 +107,7 @@ final class InnertubeVideoSource: VideoSource {
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
         currentVideoId = videoId
-        mintingTokenIfNeeded { [weak self] poToken in
+        mintingTokenIfNeeded(videoId: videoId) { [weak self] poToken in
             guard let self else {
                 return
             }
