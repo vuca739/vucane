@@ -38,7 +38,7 @@ final class SABRFetcher {
 
     private let transport: HTTPTransport
     let url: URL
-    private var redirectedURL: URL?
+    var redirectedURL: URL?
     let ustreamerConfig: Data
     let identity: SABRIdentity
 
