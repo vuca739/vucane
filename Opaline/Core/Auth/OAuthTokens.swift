@@ -1,14 +1,6 @@
 import Foundation
 
 struct OAuthTokens: Codable {
-    var accessToken: String
-    var refreshToken: String
-    var expiryDate: Date
-    var clientId: String
-    var clientSecret: String
-    var usesGoogleSignIn: Bool = false
-    var isExpired: Bool { expiryDate.timeIntervalSinceNow < 60 }
-
     private enum CodingKeys: String, CodingKey {
         case accessToken
         case refreshToken
@@ -17,6 +9,14 @@ struct OAuthTokens: Codable {
         case clientSecret
         case usesGoogleSignIn
     }
+
+    var accessToken: String
+    var refreshToken: String
+    var expiryDate: Date
+    var clientId: String
+    var clientSecret: String
+    var usesGoogleSignIn: Bool = false
+    var isExpired: Bool { expiryDate.timeIntervalSinceNow < 60 }
 
     init(
         accessToken: String,
