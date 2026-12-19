@@ -28,6 +28,8 @@ final class SABRSegmentCollector {
     private(set) var streamProtectionStatus: Int?
     /// Server-provided retry budget for pending stream attestation.
     private(set) var streamProtectionMaxRetries = 1
+    /// Server's no-data timeout for subsequent segment requests, in ms.
+    private(set) var noDataTimeoutMs: Int?
     private(set) var redirectURL: URL?
     /// What was collected, for the next request to acknowledge.
     private(set) var deliveredRange: SABRBufferedRange?
@@ -110,6 +112,11 @@ final class SABRSegmentCollector {
     /// The parts that say something about the session rather than the media.
     private func handleDirective(_ part: UMPPart) {
         switch UMPPartType(rawValue: part.type) {
+        case .requestCancellationPolicy:
+            let timeout = Protobuf.parse(part.payload).number(3) ?? 0
+            if timeout > 0 {
+                noDataTimeoutMs = min(max(timeout, 1_000), 60_000)
+            }
         case .streamProtectionStatus:
             // 1 = OK, 2 = attestation pending, 3 = attestation required.
             let fields = Protobuf.parse(part.payload)
