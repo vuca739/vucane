@@ -5,15 +5,15 @@ import Foundation
 
 final class HLSPlaylistLoader: NSObject,
     AVAssetResourceLoaderDelegate {
-    let loaderQueue = DispatchQueue(
-        label: "com.ytvlite.hls-loader"
-    )
-
     struct RangeSource {
         let url: URL
         let headers: [String: String]
         let contentLength: Int64
     }
+
+    let loaderQueue = DispatchQueue(
+        label: "com.ytvlite.hls-loader"
+    )
 
     var rangeSources: [String: RangeSource] = [:]
     var rangeTasks: [ObjectIdentifier: URLSessionDataTask] = [:]
