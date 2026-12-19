@@ -228,11 +228,21 @@ private extension HLSPlaybackBuilder {
     ) {
         let vidFmt = input.videoFormat
         let audFmt = input.audioFormat
-        let scheme = HLSGenerator.scheme
-        let videoURI = "\(scheme)://video"
-        let audioURI = "\(scheme)://audio"
-        let videoPl = HLSGenerator.mediaPlaylist(
+        let videoURI = registerRangeSource(
+            path: "video",
             url: input.videoURL,
+            format: vidFmt,
+            input: input,
+            loader: loader
+        )
+        let audioURI = registerRangeSource(
+            path: "audio",
+            url: input.audioURL,
+            format: audFmt,
+            input: input,
+            loader: loader
+        )
+        let videoPl = HLSGenerator.mediaPlaylist(
             resourceURI: videoURI,
             initBytes: vidFmt.initRangeEnd + 1,
             dataStartOffset: Int64(vidFmt.indexRangeEnd + 1),
@@ -240,24 +250,11 @@ private extension HLSPlaybackBuilder {
             startAt: input.startAt
         )
         let audioPl = HLSGenerator.mediaPlaylist(
-            url: input.audioURL,
             resourceURI: audioURI,
             initBytes: audFmt.initRangeEnd + 1,
             dataStartOffset: Int64(audFmt.indexRangeEnd + 1),
             segments: audioSegments,
             startAt: input.startAt
-        )
-        loader.registerRangeSource(
-            path: "video",
-            url: input.videoURL,
-            headers: input.headers,
-            contentLength: vidFmt.contentLength
-        )
-        loader.registerRangeSource(
-            path: "audio",
-            url: input.audioURL,
-            headers: input.headers,
-            contentLength: audFmt.contentLength
         )
         loader.register(path: "video.m3u8", content: videoPl)
         loader.register(path: "audio.m3u8", content: audioPl)
