@@ -99,28 +99,6 @@ final class InnertubeVideoSource: VideoSource {
         }
     }
 
-    /// One `/player` fetch for this source's client, minting whatever token it
-    /// needs first. Shared with the metadata-only audio-track probe.
-    func fetchInfo(
-        videoId: String,
-        cancellation: CancellationToken?,
-        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
-    ) {
-        currentVideoId = videoId
-        mintingTokenIfNeeded(videoId: videoId) { [weak self] poToken in
-            guard let self else {
-                return
-            }
-            apiClient.fetchDirectPlayback(
-                videoId: videoId,
-                client: client,
-                poToken: poToken,
-                cancellationToken: cancellation,
-                completion: completion
-            )
-        }
-    }
-
     func releaseResources() {
         releaseDelivery()
     }
