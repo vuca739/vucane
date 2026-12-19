@@ -4,7 +4,7 @@ import UIKit
 // MARK: - Stream URL Expiration Recovery
 
 extension WatchViewController {
-    func recoverPlayback() {
+    func recoverPlayback(advanceToNextSource: Bool = false) {
         guard !isRecoveringPlayback,
               videoPlayerView?.player != nil
         else {
@@ -15,7 +15,10 @@ extension WatchViewController {
         )
         let token = CancellationToken()
         pageLoadToken = token
-        guard playbackFacade.recover(cancellationToken: token) else {
+        guard playbackFacade.recover(
+            cancellationToken: token,
+            advanceToNextSource: advanceToNextSource
+        ) else {
             showPlaybackError("player.error.playback".localized)
             return
         }
