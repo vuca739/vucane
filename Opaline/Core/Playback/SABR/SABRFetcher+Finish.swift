@@ -5,6 +5,7 @@ struct SABRFinishContext {
     let started: Date
     let protectionRetryCount: Int
     let redirectCount: Int
+    let seekRetryCount: Int
 }
 
 extension SABRFetcher {
@@ -18,6 +19,9 @@ extension SABRFetcher {
         applyNoDataTimeout(collector.noDataTimeoutMs)
         contextStore.apply(collector.contextParts)
         guard validate(result, collector: collector, completion: completion) else {
+            return
+        }
+        if followSeekIfNeeded(collector, context: context, completion: completion) {
             return
         }
         if followRedirectIfNeeded(collector, context: context, completion: completion) {
@@ -57,6 +61,37 @@ extension SABRFetcher {
         }
     }
 
+    private func followSeekIfNeeded(
+        _ collector: SABRSegmentCollector,
+        context: SABRFinishContext,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) -> Bool {
+        guard let targetMs = collector.seekTimeMs, !collector.request.isInit else {
+            return false
+        }
+        guard context.seekRetryCount < 2 else {
+            completion(.failure(SABRError.server("SABR seek directive loop")))
+            return true
+        }
+        let old = collector.request
+        let redirected = SABRSegmentRequest(
+            format: old.format,
+            other: old.other,
+            sequence: old.sequence,
+            timeMs: targetMs,
+            initRange: old.initRange
+        )
+        AppLog.hls("sabr seek directive: \\(old.timeMs)ms -> \\(targetMs)ms")
+        fetch(
+            redirected,
+            protectionRetryCount: context.protectionRetryCount,
+            redirectCount: context.redirectCount,
+            seekRetryCount: context.seekRetryCount + 1,
+            completion: completion
+        )
+        return true
+    }
+
     private func followRedirectIfNeeded(
         _ collector: SABRSegmentCollector,
         context: SABRFinishContext,
@@ -78,6 +113,7 @@ extension SABRFetcher {
             collector.request,
             protectionRetryCount: context.protectionRetryCount,
             redirectCount: context.redirectCount + 1,
+            seekRetryCount: context.seekRetryCount,
             completion: completion
         )
         return true
@@ -121,6 +157,7 @@ extension SABRFetcher {
             self?.fetch(
                 collector.request,
                 protectionRetryCount: retryCount + 1,
+                seekRetryCount: context.seekRetryCount,
                 completion: completion
             )
         }

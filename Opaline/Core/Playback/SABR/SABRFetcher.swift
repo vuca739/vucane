@@ -79,13 +79,14 @@ final class SABRFetcher {
         _ request: SABRSegmentRequest,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        fetch(request, protectionRetryCount: 0, redirectCount: 0, completion: completion)
+        fetch(request, protectionRetryCount: 0, redirectCount: 0, seekRetryCount: 0, completion: completion)
     }
 
     func fetch(
         _ request: SABRSegmentRequest,
         protectionRetryCount: Int,
         redirectCount: Int = 0,
+        seekRetryCount: Int = 0,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         lock.lock()
@@ -105,6 +106,7 @@ final class SABRFetcher {
                         request,
                         protectionRetryCount: protectionRetryCount,
                         redirectCount: redirectCount,
+                        seekRetryCount: seekRetryCount,
                         completion: completion
                     )
                 }
@@ -114,6 +116,7 @@ final class SABRFetcher {
             request,
             protectionRetryCount: protectionRetryCount,
             redirectCount: redirectCount,
+            seekRetryCount: seekRetryCount,
             completion: completion
         )
     }
@@ -122,6 +125,7 @@ final class SABRFetcher {
         _ request: SABRSegmentRequest,
         protectionRetryCount: Int,
         redirectCount: Int,
+        seekRetryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         let collector = SABRSegmentCollector(request: request)
@@ -139,7 +143,8 @@ final class SABRFetcher {
                 context: SABRFinishContext(
                     started: started,
                     protectionRetryCount: protectionRetryCount,
-                    redirectCount: redirectCount
+                    redirectCount: redirectCount,
+                    seekRetryCount: seekRetryCount
                 ),
                 completion: completion
             )

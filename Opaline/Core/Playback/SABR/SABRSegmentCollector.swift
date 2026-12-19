@@ -31,6 +31,8 @@ final class SABRSegmentCollector {
     /// Server's no-data timeout for subsequent segment requests, in ms.
     private(set) var noDataTimeoutMs: Int?
     private(set) var redirectURL: URL?
+    /// Server-directed seek target from UMP part 45, normalized to milliseconds.
+    private(set) var seekTimeMs: Int?
     /// What was collected, for the next request to acknowledge.
     private(set) var deliveredRange: SABRBufferedRange?
     /// Every part type the response carried, in order — the only way to see
@@ -129,6 +131,8 @@ final class SABRSegmentCollector {
                     "max retries: \(streamProtectionMaxRetries)"
                 )
             }
+        case .sabrSeek:
+            noteSeek(part.payload)
         case .sabrError:
             handleSABRError(part.payload)
         case .reloadPlayerResponse:
@@ -137,6 +141,21 @@ final class SABRSegmentCollector {
         default:
             break
         }
+    }
+
+    private func noteSeek(_ payload: Data) {
+        let fields = Protobuf.parse(payload)
+        guard let mediaTime = fields.number(1),
+              let timescale = fields.number(2),
+              mediaTime >= 0, timescale > 0 else {
+            return
+        }
+        let milliseconds = Double(mediaTime) * 1_000 / Double(timescale)
+        guard milliseconds.isFinite, milliseconds <= Double(Int.max) else {
+            return
+        }
+        seekTimeMs = Int(milliseconds.rounded())
+        isDone = true
     }
 
     private func handleSABRError(_ payload: Data) {
