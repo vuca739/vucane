@@ -61,6 +61,7 @@ final class SABRFetcher {
     private var stopped = false
     private var sessionGeneration = 0
     private struct ReloadBatch {
+        let id: UUID
         let token: String
         var completions: [(Result<(URL, Data), Error>) -> Void]
     }
@@ -118,7 +119,7 @@ final class SABRFetcher {
             lock.unlock()
             return
         }
-        let batch = ReloadBatch(token: token, completions: [completion])
+        let batch = ReloadBatch(id: UUID(), token: token, completions: [completion])
         let shouldStart = activeReload == nil
         if shouldStart {
             activeReload = batch
@@ -172,7 +173,7 @@ final class SABRFetcher {
     ) {
         lock.lock()
         // Ignore a late completion from a batch that is no longer active.
-        guard activeReload?.token == batch.token else {
+        guard activeReload?.id == batch.id else {
             lock.unlock()
             return
         }
