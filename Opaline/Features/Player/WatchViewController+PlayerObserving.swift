@@ -236,35 +236,47 @@ extension WatchViewController {
             )
             return
         }
-        let domain = last.errorDomain
         let comment = last.errorComment ?? "nil"
         let uri = last.uri ?? "nil"
         AppLog.player(
             "player error log:"
-                + " domain=\(domain),"
+                + " domain=\(last.errorDomain),"
                 + " code=\(last.errorStatusCode),"
                 + " comment=\(comment),"
                 + " uri=\(uri)"
         )
         let sourceName = playbackFacade.activeChain?.active?.name ?? ""
-        if shouldRecoverPlayback(
-            for: last.errorStatusCode,
+        handleRecoverablePlayerError(
+            statusCode: last.errorStatusCode,
             comment: comment,
             sourceName: sourceName
-        ) {
-            hasSeenPlaybackError = true
-            if !isRecoveringPlayback {
-                let isSABRHTTP404 = sourceName.lowercased().contains("sabr")
-                    && (last.errorStatusCode == 404
-                        || comment.localizedCaseInsensitiveContains("HTTP 404"))
-                AppLog.player(
-                    isSABRHTTP404
-                        ? "SABR returned no media — advancing to fallback source"
-                        : "stream error detected — refreshing playback source"
-                )
-                recoverPlayback(advanceToNextSource: isSABRHTTP404)
-            }
+        )
+    }
+
+    private func handleRecoverablePlayerError(
+        statusCode: Int,
+        comment: String,
+        sourceName: String
+    ) {
+        guard shouldRecoverPlayback(
+            for: statusCode,
+            comment: comment,
+            sourceName: sourceName
+        ) else {
+            return
         }
+        hasSeenPlaybackError = true
+        guard !isRecoveringPlayback else {
+            return
+        }
+        let isSABRHTTP404 = sourceName.lowercased().contains("sabr")
+            && (statusCode == 404
+                || comment.localizedCaseInsensitiveContains("HTTP 404"))
+        let message = isSABRHTTP404
+            ? "SABR returned no media — advancing to fallback source"
+            : "stream error detected — refreshing playback source"
+        AppLog.player(message)
+        recoverPlayback(advanceToNextSource: isSABRHTTP404)
     }
 
     private func shouldRecoverPlayback(
