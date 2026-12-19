@@ -1,5 +1,4 @@
 import Foundation
-import GoogleSignIn
 
 final class OAuthClient {
     struct DeviceCodeResponse {
@@ -200,20 +199,7 @@ extension OAuthClient {
         completion: @escaping (Result<String, Error>) -> Void
     ) {
         if tokens.usesGoogleSignIn == true {
-            GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] user, error in
-                guard let self, let user, error == nil else {
-                    completion(.failure(error ?? APIError.unauthorized))
-                    return
-                }
-                user.refreshTokensIfNeeded { refreshedUser, refreshError in
-                    guard let refreshedUser, refreshError == nil else {
-                        completion(.failure(refreshError ?? APIError.unauthorized))
-                        return
-                    }
-                    self.saveGoogleSignIn(refreshedUser)
-                    completion(.success(refreshedUser.accessToken.tokenString))
-                }
-            }
+            refreshGoogleSignIn(completion: completion)
             return
         }
         let body: [String: Any] = [
