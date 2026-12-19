@@ -146,12 +146,29 @@ final class VisitorIdentityProvider {
     }
 
     private func makeRequest(for client: PlaybackClient) -> HTTPRequest? {
+        guard let url = visitorIdentityURL(for: client),
+              let body = visitorIdentityBody(for: client) else {
+            return nil
+        }
+        return HTTPRequest(
+            method: .post,
+            url: url,
+            headers: visitorIdentityHeaders(for: client),
+            body: body,
+            timeout: 5,
+            sendsCookies: false,
+            isPlayback: true
+        )
+    }
+
+    private func visitorIdentityURL(for client: PlaybackClient) -> URL? {
         let endpoint = client.name == "TVHTML5" ? "guide" : "visitor_id"
         let urlString = "\(AppURLs.YouTube.innertube)/\(endpoint)"
             + "?prettyPrint=false&fields=responseContext.visitorData"
-        guard let url = URL(string: urlString) else {
-            return nil
-        }
+        return URL(string: urlString)
+    }
+
+    private func visitorIdentityBody(for client: PlaybackClient) -> Data? {
         var clientContext: [String: Any] = [
             "clientName": client.name,
             "clientVersion": client.version,
@@ -170,25 +187,19 @@ final class VisitorIdentityProvider {
                 "user": ["lockedSafetyMode": false]
             ]
         ]
-        guard let body = try? JSONSerialization.data(withJSONObject: bodyObject) else {
-            return nil
-        }
-        let headers = [
+        return try? JSONSerialization.data(withJSONObject: bodyObject)
+    }
+
+    private func visitorIdentityHeaders(
+        for client: PlaybackClient
+    ) -> [String: String] {
+        [
             HTTPHeader.acceptLanguage: "en-GB, en;q=0.9",
             HTTPHeader.contentType: HTTPHeaderValue.contentTypeJSON,
             HTTPHeader.userAgent: client.userAgent,
             HTTPHeader.xYoutubeClientName: client.headerName,
             HTTPHeader.xYoutubeClientVersion: client.version
         ]
-        return HTTPRequest(
-            method: .post,
-            url: url,
-            headers: headers,
-            body: body,
-            timeout: 5,
-            sendsCookies: false,
-            isPlayback: true
-        )
     }
 
     private func parseVisitorData(

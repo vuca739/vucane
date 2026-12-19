@@ -1,5 +1,12 @@
 import Foundation
 
+private struct PlaybackRequestBase {
+    let videoId: String
+    let client: PlaybackClient
+    let poToken: String?
+    let cancellationToken: CancellationToken?
+}
+
 private struct PlaybackRequestContext {
     let videoId: String
     let client: PlaybackClient
@@ -17,42 +24,21 @@ extension InnertubeClient {
         cancellation: CancellationToken? = nil,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
+        let request = PlaybackRequestBase(
+            videoId: videoId,
+            client: playbackClient,
+            poToken: poToken,
+            cancellationToken: cancellation
+        )
         OAuthClient.shared.validToken { [weak self] result in
-            guard cancellation?.isCancelled != true else {
+            guard let self, cancellation?.isCancelled != true else {
                 return
             }
-            guard let self else {
-                return
-            }
-            switch result {
-            case .failure(let error):
-                completion(.failure(error))
-            case .success(let token):
-                let timestamps = SignatureTimestampService.shared
-                let resolve = playbackClient.needsSignatureSolver
-                    ? timestamps.tvSignatureTimestamp
-                    : timestamps.fetch
-                resolve { [weak self] signatureTimestamp in
-                    guard let self else {
-                        return
-                    }
-                    let request = PlaybackRequestContext(
-                        videoId: videoId,
-                        client: playbackClient,
-                        token: token,
-                        poToken: poToken,
-                        signatureTimestamp: signatureTimestamp,
-                        cancellationToken: cancellation
-                    )
-                    self.withPlaybackVisitorData(for: request) { visitorData in
-                        self.executePlayback(
-                            request,
-                            visitorData: visitorData,
-                            completion: completion
-                        )
-                    }
-                }
-            }
+            self.handleOAuthPlaybackToken(
+                result,
+                request: request,
+                completion: completion
+            )
         }
     }
 
@@ -80,39 +66,84 @@ extension InnertubeClient {
         }
     }
 
+    private func handleOAuthPlaybackToken(
+        _ result: Result<String, Error>,
+        request: PlaybackRequestBase,
+        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
+    ) {
+        switch result {
+        case .failure(let error):
+            completion(.failure(error))
+        case .success(let token):
+            let timestamps = SignatureTimestampService.shared
+            let resolve = request.client.needsSignatureSolver
+                ? timestamps.tvSignatureTimestamp
+                : timestamps.fetch
+            resolve { [weak self] signatureTimestamp in
+                guard let self else {
+                    return
+                }
+                let context = PlaybackRequestContext(
+                    videoId: request.videoId,
+                    client: request.client,
+                    token: token,
+                    poToken: request.poToken,
+                    signatureTimestamp: signatureTimestamp,
+                    cancellationToken: request.cancellationToken
+                )
+                self.withPlaybackVisitorData(for: context) { visitorData in
+                    self.executePlayback(
+                        context,
+                        visitorData: visitorData,
+                        completion: completion
+                    )
+                }
+            }
+        }
+    }
+
     private func withPlaybackVisitorData(
         for request: PlaybackRequestContext,
         completion: @escaping (String?) -> Void
     ) {
         VisitorIdentityProvider.shared.fetchVisitorData(for: request.client) {
             [weak self] visitorData in
-            guard let self else {
+            guard let self, request.cancellationToken?.isCancelled != true else {
                 return
             }
-            guard request.cancellationToken?.isCancelled != true else {
-                return
+            self.resolveVisitorData(
+                visitorData,
+                for: request,
+                completion: completion
+            )
+        }
+    }
+
+    private func resolveVisitorData(
+        _ visitorData: String?,
+        for request: PlaybackRequestContext,
+        completion: @escaping (String?) -> Void
+    ) {
+        if let visitorData {
+            completion(visitorData)
+            return
+        }
+        if let cached = session.visitorData {
+            completion(cached)
+            return
+        }
+        guard request.token.isEmpty else {
+            completion(nil)
+            return
+        }
+        fetchVisitorData(
+            videoId: request.videoId,
+            cancellationToken: request.cancellationToken
+        ) { [weak self] fallback in
+            if let fallback {
+                self?.session.visitorData = fallback
             }
-            if let visitorData {
-                completion(visitorData)
-                return
-            }
-            if let cached = self.session.visitorData {
-                completion(cached)
-                return
-            }
-            guard request.token.isEmpty else {
-                completion(nil)
-                return
-            }
-            self.fetchVisitorData(
-                videoId: request.videoId,
-                cancellationToken: request.cancellationToken
-            ) { fallback in
-                if let fallback {
-                    self.session.visitorData = fallback
-                }
-                completion(fallback)
-            }
+            completion(fallback)
         }
     }
 
