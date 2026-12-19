@@ -257,9 +257,6 @@ extension SABRFetcher {
             )
             return
         }
-        // Only acknowledge a range after the requested media bytes arrived.
-        // A MEDIA_HEADER without MEDIA is not delivered data; carrying it into
-        // the next request can make SABR believe the client already holds bytes.
         recordDeliveredRange(for: collector)
         let elapsed = Int(Date().timeIntervalSince(context.started) * 1_000)
         AppLog.hls(
