@@ -16,33 +16,8 @@ extension SABRFetcher {
     ) {
         apply(collector.policy)
         contextStore.apply(collector.contextParts)
-        if case .failure(let error) = result, !collector.isDone {
-            completion(.failure(error))
-            return
-        }
-        if case .success(let response) = result,
-           response.status != 200, !collector.isDone {
-            completion(.failure(refusal(response, label: collector.label)))
-            return
-        }
-        if let redirect = collector.redirectURL {
-            guard context.redirectCount < 5 else {
-                completion(.failure(SABRError.server("too many SABR redirects")))
-                return
-            }
-            lock.lock()
-            redirectedURL = redirect
-            // A redirect changes the media endpoint, not the playback session.
-            lock.unlock()
-            AppLog.hls("sabr redirect: following googlevideo endpoint")
-            fetch(
-                collector.request,
-                protectionRetryCount: context.protectionRetryCount,
-                redirectCount: context.redirectCount + 1,
-                completion: completion
-            )
-            return
-        }
+        guard validate(result, collector: collector, completion: completion) else { return }
+        if followRedirectIfNeeded(collector, context: context, completion: completion) { return }
         if let failure = collector.failure {
             completion(.failure(failure))
             return
@@ -56,11 +31,56 @@ extension SABRFetcher {
             return
         }
         recordDeliveredRange(for: collector)
-        let elapsed = Int(Date().timeIntervalSince(context.started) * 1_000)
+        logDelivery(data, collector: collector, started: context.started)
+        completion(.success(data))
+    }
+
+    private func validate(
+        _ result: Result<HTTPResponse, Error>,
+        collector: SABRSegmentCollector,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) -> Bool {
+        switch result {
+        case .failure(let error) where !collector.isDone:
+            completion(.failure(error))
+            return false
+        case .success(let response) where response.status != 200 && !collector.isDone:
+            completion(.failure(refusal(response, label: collector.label)))
+            return false
+        default:
+            return true
+        }
+    }
+
+    private func followRedirectIfNeeded(
+        _ collector: SABRSegmentCollector,
+        context: SABRFinishContext,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) -> Bool {
+        guard let redirect = collector.redirectURL else { return false }
+        guard context.redirectCount < 5 else {
+            completion(.failure(SABRError.server("too many SABR redirects")))
+            return true
+        }
+        lock.lock()
+        redirectedURL = redirect
+        // A redirect changes the media endpoint, not the playback session.
+        lock.unlock()
+        AppLog.hls("sabr redirect: following googlevideo endpoint")
+        fetch(
+            collector.request,
+            protectionRetryCount: context.protectionRetryCount,
+            redirectCount: context.redirectCount + 1,
+            completion: completion
+        )
+        return true
+    }
+
+    private func logDelivery(_ data: Data, collector: SABRSegmentCollector, started: Date) {
+        let elapsed = Int(Date().timeIntervalSince(started) * 1_000)
         AppLog.hls(
             "sabr \(collector.label) -> \(data.count)B of \(collector.received)B in \(elapsed)ms"
         )
-        completion(.success(data))
     }
 
     private func recordDeliveredRange(for collector: SABRSegmentCollector) {
