@@ -82,6 +82,7 @@ extension InnertubeClient {
         }
     }
 
+}
 
 private extension InnertubeClient {
     func buildDirectPlaybackBody(
