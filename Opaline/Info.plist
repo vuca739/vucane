@@ -106,6 +106,8 @@
 	</array>
 	<key>AppManifestURL</key>
 	<string>$(APP_MANIFEST_URL)</string>
+	<key>GIDClientID</key>
+	<string>693116293901-rb379ujc7k818n4c4fqae4jkqtame205.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -114,6 +116,14 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>ytlite</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>GoogleSignIn</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.693116293901-rb379ujc7k818n4c4fqae4jkqtame205</string>
 			</array>
 		</dict>
 	</array>
