@@ -35,8 +35,28 @@ extension HLSPlaylistLoader {
             forHTTPHeaderField: HTTPHeader.range
         )
         let identifier = ObjectIdentifier(request)
-        let task = rangeSession.dataTask(with: urlRequest) {
-            [weak self, weak request] data, response, error in
+        let completion = rangeCompletionHandler(
+            identifier: identifier,
+            request: request,
+            source: source,
+            range: range
+        )
+        let task = rangeSession.dataTask(
+            with: urlRequest,
+            completionHandler: completion
+        )
+        rangeTasks[identifier] = task
+        task.resume()
+        return true
+    }
+
+    private func rangeCompletionHandler(
+        identifier: ObjectIdentifier,
+        request: AVAssetResourceLoadingRequest,
+        source: RangeSource,
+        range: ByteRange
+    ) -> (Data?, URLResponse?, Error?) -> Void {
+        { [weak self, weak request] data, response, error in
             guard let self else {
                 return
             }
@@ -57,9 +77,6 @@ extension HLSPlaylistLoader {
                 )
             }
         }
-        rangeTasks[identifier] = task
-        task.resume()
-        return true
     }
 
     func cancelRangeRequest(_ request: AVAssetResourceLoadingRequest) {
