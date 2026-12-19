@@ -130,19 +130,22 @@ final class SABRSegmentCollector {
                 )
             }
         case .sabrError:
-            let fields = Protobuf.parse(part.payload)
-            let type = fields.string(1) ?? "unknown"
-            let code = fields.number(2)
-            let codeLabel = code.map(String.init) ?? "unknown"
-            AppLog.hls("sabr error: type=\(type), code=\(codeLabel)")
-            failure = SABRError.server("server rejected the request (\(type), code \(codeLabel))")
-            isDone = true
+            handleSABRError(part.payload)
         case .reloadPlayerResponse:
             failure = SABRError.server("player response expired")
             isDone = true
         default:
             break
         }
+    }
+
+    private func handleSABRError(_ payload: Data) {
+        let fields = Protobuf.parse(payload)
+        let type = fields.string(1) ?? "unknown"
+        let codeLabel = fields.number(2).map(String.init) ?? "unknown"
+        AppLog.hls("sabr error: type=\(type), code=\(codeLabel)")
+        failure = SABRError.server("server rejected the request (\(type), code \(codeLabel))")
+        isDone = true
     }
 
     /// Records a header, and claims the response for the first one that is the
