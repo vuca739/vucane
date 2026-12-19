@@ -4,9 +4,15 @@ import Foundation
 // MARK: - Proxied media byte ranges
 
 extension HLSPlaylistLoader {
+    private struct ByteRange {
+        let offset: Int64
+        let end: Int64
+        let length: Int64
+    }
+
     private struct RangeResponseContext {
         let source: RangeSource
-        let range: (offset: Int64, end: Int64, length: Int64)
+        let range: ByteRange
         let data: Data?
         let response: URLResponse?
         let error: Error?
@@ -28,7 +34,8 @@ extension HLSPlaylistLoader {
             forHTTPHeaderField: HTTPHeader.range
         )
         let identifier = ObjectIdentifier(request)
-        let task = rangeSession.dataTask(with: urlRequest) { [weak self, weak request] data, response, error in
+        let task = rangeSession.dataTask(with: urlRequest) {
+            [weak self, weak request] data, response, error in
             guard let self else {
                 return
             }
@@ -62,7 +69,7 @@ extension HLSPlaylistLoader {
     private func requestedRange(
         for request: AVAssetResourceLoadingDataRequest,
         source: RangeSource
-    ) -> (offset: Int64, end: Int64, length: Int64)? {
+    ) -> ByteRange? {
         let offset = max(request.currentOffset, request.requestedOffset)
         guard source.contentLength > 0,
               offset >= 0,
@@ -77,7 +84,7 @@ extension HLSPlaylistLoader {
             return nil
         }
         let length = min(desired, remaining)
-        return (offset, offset + length - 1, length)
+        return ByteRange(offset: offset, end: offset + length - 1, length: length)
     }
 
     private func finishMetadataOnlyRequest(
@@ -133,7 +140,7 @@ extension HLSPlaylistLoader {
     private func acceptedRangeBytes(
         _ data: Data,
         response: HTTPURLResponse,
-        range: (offset: Int64, end: Int64, length: Int64)
+        range: ByteRange
     ) -> Data? {
         guard response.statusCode == 206 || response.statusCode == 200,
               let bytes = requestedBytes(
