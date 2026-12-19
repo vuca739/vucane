@@ -247,7 +247,11 @@ extension WatchViewController {
                 + " uri=\(uri)"
         )
         let sourceName = playbackFacade.activeChain?.active?.name ?? ""
-        if shouldRecoverPlayback(for: last.errorStatusCode, sourceName: sourceName) {
+        if shouldRecoverPlayback(
+            for: last.errorStatusCode,
+            comment: comment,
+            sourceName: sourceName
+        ) {
             hasSeenPlaybackError = true
             if !isRecoveringPlayback {
                 AppLog.player("stream error detected — refreshing playback source")
@@ -258,10 +262,16 @@ extension WatchViewController {
 
     private func shouldRecoverPlayback(
         for statusCode: Int,
+        comment: String,
         sourceName: String
     ) -> Bool {
-        statusCode == 403
-            || (statusCode == 404 && sourceName.lowercased().contains("sabr"))
+        if statusCode == 403 {
+            return true
+        }
+        let isSABR = sourceName.lowercased().contains("sabr")
+        let reportsHTTP404 = statusCode == 404
+            || comment.localizedCaseInsensitiveContains("HTTP 404")
+        return isSABR && reportsHTTP404
     }
 
     func showPlaybackError(_ message: String) {
