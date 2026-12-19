@@ -127,7 +127,7 @@ final class UMPReader {
             if currentPartType == UMPPartType.media.rawValue {
                 consumeMedia(chunk, from: offset, to: end, onMedia: onMedia)
             } else if !discardPartPayload, count > 0 {
-                partPayload.append(contentsOf: chunk[offset..<end])
+                partPayload.append(contentsOf: chunk[(chunk.startIndex + offset)..<(chunk.startIndex + end)])
             }
             offset = end
             partRemaining = remaining - count
@@ -166,7 +166,7 @@ final class UMPReader {
             }
         }
         if let mediaID, offset < end {
-            onMedia(mediaID, chunk[offset..<end])
+            onMedia(mediaID, chunk[(chunk.startIndex + offset)..<(chunk.startIndex + end)])
         }
     }
 }

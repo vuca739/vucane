@@ -157,8 +157,8 @@ final class SABRSegmentCollector {
     private func noteSeek(_ payload: Data) {
         let source = Protobuf.parse(payload).number(3)
         seekSource = source
-        if source == 10 || source == 11 {
-            AppLog.hls("sabr ignored server playback-start seek (source \(source!))")
+        if let source, source == 10 || source == 11 {
+            AppLog.hls("sabr ignored server playback-start seek (source \(source))")
         }
     }
 
