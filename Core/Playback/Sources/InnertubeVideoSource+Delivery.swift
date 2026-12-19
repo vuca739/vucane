@@ -34,8 +34,9 @@ extension InnertubeVideoSource {
             visitorData: request.info.visitorData
         )
         if let sabr = stream as? SABRDelivery {
+            let videoId = currentVideoId
             sabr.reloadPlayback = { [weak self] token, done in
-                guard let self, let videoId = self.currentVideoId else {
+                guard let self, let videoId else {
                     done(.failure(SABRError.server("missing video identity for player reload")))
                     return
                 }

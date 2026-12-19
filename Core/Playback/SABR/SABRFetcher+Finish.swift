@@ -64,21 +64,12 @@ extension SABRFetcher {
             return
         }
         AppLog.hls("sabr: reloading player response (\(retryCount + 1)/2)")
-        reloadHandler(token) { [weak self] result in
+        reloadSession(token: token) { [weak self] result in
             guard let self, !self.isStopped else { return }
             switch result {
             case .failure(let error):
                 completion(.failure(error))
-            case .success(let session):
-                self.lock.lock()
-                self.url = session.0
-                self.redirectedURL = nil
-                self.ustreamerConfig = session.1
-                self.lastSegment.removeAll()
-                self.lastRequestedMs.removeAll()
-                self.playbackCookie = nil
-                self.lock.unlock()
-                self.contextStore.reset()
+            case .success:
                 self.fetch(
                     request,
                     protectionRetryCount: 0,

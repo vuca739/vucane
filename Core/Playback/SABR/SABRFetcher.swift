@@ -56,6 +56,8 @@ final class SABRFetcher {
     private var requestNumber = 0
     private var requestTimeout: TimeInterval = 20
     private var stopped = false
+    private var reloadInProgress = false
+    private var reloadWaiters: [((Result<(URL, Data), Error>) -> Void)] = []
 
     init(
         transport: HTTPTransport,
@@ -79,6 +81,62 @@ final class SABRFetcher {
         lock.lock()
         stopped = true
         lock.unlock()
+    }
+
+    /// Coalesces simultaneous part-46 directives into one /player request.
+    func reloadSession(
+        token: String,
+        completion: @escaping (Result<(URL, Data), Error>) -> Void
+    ) {
+        lock.lock()
+        if reloadInProgress {
+            reloadWaiters.append(completion)
+            lock.unlock()
+            return
+        }
+        reloadInProgress = true
+        let handler = reloadHandler
+        lock.unlock()
+
+        guard !isStopped, let handler else {
+            completeReload(.failure(SABRError.server(
+                "SABR player reload handler unavailable or session stopped"
+            )), completion: completion)
+            return
+        }
+        handler(token) { [weak self] result in
+            guard let self else { return }
+            guard !self.isStopped else {
+                self.completeReload(.failure(SABRError.stalled), completion: completion)
+                return
+            }
+            if case .success(let session) = result {
+                self.lock.lock()
+                self.url = session.0
+                self.redirectedURL = nil
+                self.ustreamerConfig = session.1
+                self.lastSegment.removeAll()
+                self.lastRequestedMs.removeAll()
+                self.playbackCookie = nil
+                self.backoffUntil = .distantPast
+                self.lock.unlock()
+                self.contextStore.reset()
+            }
+            self.completeReload(result, completion: completion)
+        }
+    }
+
+    private func completeReload(
+        _ result: Result<(URL, Data), Error>,
+        completion: @escaping (Result<(URL, Data), Error>) -> Void
+    ) {
+        lock.lock()
+        reloadInProgress = false
+        let waiters = reloadWaiters
+        reloadWaiters.removeAll()
+        lock.unlock()
+        completion(result)
+        waiters.forEach { $0(result) }
     }
 
     /// The bytes of one segment, or an error. Runs one POST; the response is
