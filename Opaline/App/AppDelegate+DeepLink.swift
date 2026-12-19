@@ -1,4 +1,5 @@
 import UIKit
+import GoogleSignIn
 
 /// Handles `ytlite://` and youtube.com links passed to the app via
 /// `application(_:open:options:)`. The pre-scene, single-window
@@ -10,6 +11,9 @@ extension AppDelegate {
         open url: URL,
         options: [UIApplication.OpenURLOptionsKey: Any] = [:]
     ) -> Bool {
+        if GIDSignIn.sharedInstance.handle(url) {
+            return true
+        }
         guard YouTubeLinkParser.handles(url) else {
             return false
         }
