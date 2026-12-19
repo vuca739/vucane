@@ -25,22 +25,35 @@ extension HLSPlaybackBuilder {
             input: input,
             loader: loader
         )
-        let videoPl = HLSGenerator.mediaPlaylist(
-            resourceURI: videoURI,
-            initBytes: vidFmt.initRangeEnd + 1,
-            dataStartOffset: Int64(vidFmt.indexRangeEnd + 1),
+        let videoPl = mediaPlaylist(
+            uri: videoURI,
+            format: vidFmt,
             segments: videoSegments,
             startAt: input.startAt
         )
-        let audioPl = HLSGenerator.mediaPlaylist(
-            resourceURI: audioURI,
-            initBytes: audFmt.initRangeEnd + 1,
-            dataStartOffset: Int64(audFmt.indexRangeEnd + 1),
+        let audioPl = mediaPlaylist(
+            uri: audioURI,
+            format: audFmt,
             segments: audioSegments,
             startAt: input.startAt
         )
         loader.register(path: "video.m3u8", content: videoPl)
         loader.register(path: "audio.m3u8", content: audioPl)
+    }
+
+    private static func mediaPlaylist(
+        uri: String,
+        format: DashFormatInfo,
+        segments: [SidxSegment],
+        startAt: Double?
+    ) -> String {
+        HLSGenerator.mediaPlaylist(
+            resourceURI: uri,
+            initBytes: format.initRangeEnd + 1,
+            dataStartOffset: Int64(format.indexRangeEnd + 1),
+            segments: segments,
+            startAt: startAt
+        )
     }
 
     private static func registerRangeSource(
