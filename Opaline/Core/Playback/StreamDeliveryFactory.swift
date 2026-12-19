@@ -17,7 +17,8 @@ protocol StreamDeliveryFactory {
     func make(
         client: PlaybackClient,
         transport: HTTPTransport,
-        poToken: Data?
+        poToken: Data?,
+        visitorData: String?
     ) -> StreamDelivery
 }
 
@@ -32,7 +33,8 @@ struct ByteRangeDeliveryFactory: StreamDeliveryFactory {
     func make(
         client: PlaybackClient,
         transport: HTTPTransport,
-        poToken: Data?
+        poToken: Data?,
+        visitorData: String?
     ) -> StreamDelivery {
         LegacyRangeDelivery(client: client)
     }
@@ -49,8 +51,14 @@ struct SABRDeliveryFactory: StreamDeliveryFactory {
     func make(
         client: PlaybackClient,
         transport: HTTPTransport,
-        poToken: Data?
+        poToken: Data?,
+        visitorData: String?
     ) -> StreamDelivery {
-        SABRDelivery(transport: transport, client: client, poToken: poToken)
+        SABRDelivery(
+            transport: transport,
+            client: client,
+            poToken: poToken,
+            visitorData: visitorData
+        )
     }
 }
