@@ -48,6 +48,18 @@ struct PlaybackStepRegistry {
             )
         },
         PlaybackStep(
+            id: "tv.sabr.wiiu",
+            title: "TV Wii U · SABR",
+            requiresSignIn: true
+        ) { apiClient in
+            innertube(
+                apiClient: apiClient,
+                client: TVWiiUClient(),
+                delivery: SABRDeliveryFactory(),
+                title: "tv.sabr.wiiu"
+            )
+        },
+        PlaybackStep(
             id: "visionos.sabr",
             title: "visionOS · SABR",
             requiresSignIn: false
