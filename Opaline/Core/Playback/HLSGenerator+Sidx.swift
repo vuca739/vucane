@@ -7,12 +7,16 @@ extension HLSGenerator {
     static func parseSidx(data: Data) -> [SidxSegment]? {
         var pos = 0
         while pos + 8 <= data.count {
-            var boxSize = Int64(data.readBigUInt32(at: pos))
+            guard let size = data.readBigUInt32(at: pos) else {
+                return nil
+            }
+            var boxSize = Int64(size)
             let boxType = data.readFourCC(at: pos + 4)
             if boxSize == 1, pos + 16 <= data.count {
-                boxSize = Int64(
-                    bitPattern: data.readBigUInt64(at: pos + 8)
-                )
+                guard let extendedSize = data.readBigUInt64(at: pos + 8) else {
+                    return nil
+                }
+                boxSize = Int64(bitPattern: extendedSize)
             }
             guard boxSize >= 8 else { break }
             if boxType == "sidx" {
@@ -36,16 +40,14 @@ extension HLSGenerator {
         boxEnd: Int
     ) -> SidxHeader? {
         var pos = boxStart + 8
-        guard pos + 4 <= boxEnd else {
+        guard pos + 4 <= boxEnd,
+              let version = data.byte(at: pos) else {
             return nil
         }
-        let version = data.byte(at: pos)
         pos += 4
-        guard pos + 8 <= boxEnd else {
-            return nil
-        }
-        let timescale = data.readBigUInt32(at: pos + 4)
-        guard timescale > 0 else {
+        guard pos + 8 <= boxEnd,
+              let timescale = data.readBigUInt32(at: pos + 4),
+              timescale > 0 else {
             return nil
         }
         pos += 8
@@ -85,11 +87,15 @@ extension HLSGenerator {
         var currentOffset: Int64 = 0
         var pos = header.referencesStart
         for _ in 0..<header.referenceCount {
-            guard pos + 12 <= boxEnd else { break }
-            let refWord = data.readBigUInt32(at: pos)
+            guard pos + 12 <= boxEnd,
+                  let refWord = data.readBigUInt32(at: pos) else {
+                return nil
+            }
             let refSize = Int64(refWord & 0x7FFF_FFFF)
             pos += 4
-            let subDur = data.readBigUInt32(at: pos)
+            guard let subDur = data.readBigUInt32(at: pos) else {
+                return nil
+            }
             pos += 8
             let dur = Double(subDur) / Double(header.timescale)
             segments.append(SidxSegment(
