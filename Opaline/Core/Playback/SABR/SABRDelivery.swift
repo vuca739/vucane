@@ -71,11 +71,16 @@ final class SABRDelivery: StreamDelivery {
     init(
         transport: HTTPTransport,
         client: PlaybackClient,
-        poToken: Data? = nil
+        poToken: Data? = nil,
+        visitorData: String? = nil
     ) {
         self.client = client
         self.transport = transport
-        identity = SABRIdentity(client: client, poToken: poToken)
+        identity = SABRIdentity(
+            client: client,
+            poToken: poToken,
+            visitorData: visitorData
+        )
     }
 
     /// `videoPlaybackUstreamerConfig` arrives web-safe base64 and unpadded.
