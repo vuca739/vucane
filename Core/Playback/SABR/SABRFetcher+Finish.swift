@@ -34,6 +34,17 @@ extension SABRFetcher {
             )
             return
         }
+        if case .success(let response) = result,
+           response.status == 403, !collector.isDone {
+            AppLog.hls("sabr HTTP 403; refreshing player response")
+            reloadAndRetry(
+                "",
+                request: collector.request,
+                retryCount: context.reloadRetryCount,
+                completion: completion
+            )
+            return
+        }
         apply(collector.policy)
         applyNoDataTimeout(collector.noDataTimeoutMs)
         contextStore.apply(collector.contextParts)
@@ -73,11 +84,11 @@ extension SABRFetcher {
     ) {
         guard !isStopped, retryCount < 2, let reloadHandler else {
             completion(.failure(SABRError.server(
-                "SABR player reload retry limit reached or unavailable"
+                "SABR player response refresh retry limit reached or unavailable"
             )))
             return
         }
-        AppLog.hls("sabr: reloading player response (\(retryCount + 1)/2)")
+        AppLog.hls("sabr: refreshing player response (\(retryCount + 1)/2)")
         reloadSession(token: token) { [weak self] result in
             guard let self, !self.isStopped else { return }
             switch result {

@@ -41,15 +41,27 @@ extension InnertubeVideoSource {
                     done(.failure(SABRError.server("missing video identity for player reload")))
                     return
                 }
-                self.apiClient.fetchReloadedDirectPlayback(
-                    videoId: videoId,
-                    client: self.client,
-                    poToken: self.sabrPoTokenValue,
-                    visitorData: request.info.visitorData,
-                    reloadPlaybackToken: token,
-                    cancellationToken: nil,
-                    completion: done
-                )
+                if token.isEmpty {
+                    // A raw HTTP 403 has no UMP reload token. Re-fetch the
+                    // player response with the same client identity instead.
+                    self.apiClient.fetchDirectPlayback(
+                        videoId: videoId,
+                        client: self.client,
+                        poToken: self.sabrPoTokenValue,
+                        cancellationToken: nil,
+                        completion: done
+                    )
+                } else {
+                    self.apiClient.fetchReloadedDirectPlayback(
+                        videoId: videoId,
+                        client: self.client,
+                        poToken: self.sabrPoTokenValue,
+                        visitorData: request.info.visitorData,
+                        reloadPlaybackToken: token,
+                        cancellationToken: nil,
+                        completion: done
+                    )
+                }
             }
         }
         delivery = stream
