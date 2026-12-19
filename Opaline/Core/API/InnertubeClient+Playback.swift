@@ -165,19 +165,33 @@ extension InnertubeClient {
             logTag: "directPlayback(\(client.name))"
         ) { json -> DirectPlaybackInfo? in
             Self.parseDirectPlayback(
-                json: json, videoId: videoId, client: client
+                json: json,
+                videoId: videoId,
+                client: client
             ) { hitBotCheck = true }
         } completion: { result in
-            let result = result.map {
-                $0.fillingVisitorData(visitorData)
-            }
-            // A bot check is worth telling the user about — "playback failed"
-            // sends them hunting for a problem in the app.
-            if case .failure = result, hitBotCheck {
-                completion(.failure(APIError.botCheck))
-            } else {
-                completion(result)
-            }
+            self.completeDirectPlayback(
+                result,
+                visitorData: visitorData,
+                hitBotCheck: hitBotCheck,
+                completion: completion
+            )
+        }
+    }
+
+    private func completeDirectPlayback(
+        _ result: Result<DirectPlaybackInfo, Error>,
+        visitorData: String?,
+        hitBotCheck: Bool,
+        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
+    ) {
+        let result = result.map { $0.fillingVisitorData(visitorData) }
+        // A bot check is worth telling the user about — "playback failed"
+        // sends them hunting for a problem in the app.
+        if case .failure = result, hitBotCheck {
+            completion(.failure(APIError.botCheck))
+        } else {
+            completion(result)
         }
     }
 
