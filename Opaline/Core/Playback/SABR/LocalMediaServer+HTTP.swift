@@ -45,9 +45,12 @@ extension LocalMediaServer {
         contentType: String
     ) -> (head: Data, body: Data) {
         guard let body else {
-            AppLog.hls("local server: 404 \(request.path)")
+            // A missing upstream segment is recoverable: the SABR player
+            // response/session may have expired and must be refreshed. 404
+            // made the watch controller skip directly to another client.
+            AppLog.hls("local server: 503 upstream segment unavailable \(request.path)")
             return (Data(
-                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n".utf8
+                "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 0\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n".utf8
             ), Data())
         }
         var slice = body
