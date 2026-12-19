@@ -12,8 +12,8 @@ extension WatchViewController {
         let isLoopbackMedia404 = comment.localizedCaseInsensitiveContains(
             "HTTP 404: File Not Found"
         )
-        let isSABRHTTP404 = (sourceName.lowercased().contains("sabr") || isLoopbackMedia404)
-            && (statusCode == 404 || isLoopbackMedia404)
+        let isSABRUnavailable = sourceName.lowercased().contains("sabr")
+            && statusCode == 503
         guard shouldRecoverPlayback(
             for: statusCode,
             comment: comment,
