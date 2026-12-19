@@ -21,10 +21,6 @@ struct TVClient: PlaybackClient {
     let needsSignatureSolver = true
     let listsAudioTracks = true
 
-    /// The living-room id identifies this TV in `/player` context; the GVS
-    /// PO Token itself is content-bound to the video being requested.
-    func poTokenBinding(videoId: String) -> String? { videoId }
-
     /// Whatever `youtube.com/tv` is running, scraped beside the player path.
     /// Pinning it left `cver` naming a client YouTube no longer serves, which
     /// googlevideo answers with 403.
@@ -123,4 +119,7 @@ struct TVClient: PlaybackClient {
         body += Protobuf.int(85, 1)
         return body
     }
+    /// The living-room id identifies this TV in `/player` context; the GVS
+    /// PO Token itself is content-bound to the video being requested.
+    func poTokenBinding(videoId: String) -> String? { videoId }
 }
