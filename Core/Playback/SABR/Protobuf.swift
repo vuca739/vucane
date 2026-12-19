@@ -58,13 +58,15 @@ enum Protobuf {
         var fields: [Int: [Value]] = [:]
         var offset = 0
         while offset < data.count {
-            guard let (key, afterKey) = readVarint(data, offset) else {
+            guard let (key, afterKey) = readVarint(data, offset),
+                  key >> 3 > 0,
+                  key >> 3 <= UInt64(Int.max) else {
                 break
             }
-            guard let (value, next) = readValue(data, afterKey, wire: Int(key) & 7) else {
+            guard let (value, next) = readValue(data, afterKey, wire: Int(key & 7)) else {
                 break
             }
-            fields[Int(key) >> 3, default: []].append(value)
+            fields[Int(key >> 3), default: []].append(value)
             offset = next
         }
         return fields
@@ -77,14 +79,16 @@ enum Protobuf {
     ) -> (Value, Int)? {
         switch wire {
         case 0:
-            guard let (value, next) = readVarint(data, offset) else {
+            guard let (value, next) = readVarint(data, offset),
+                  value <= UInt64(Int.max) else {
                 return nil
             }
             return (.number(Int(value)), next)
         case 1:
             return slice(data, offset, count: 8).map { (.data($0.0), $0.1) }
         case 2:
-            guard let (length, afterLength) = readVarint(data, offset) else {
+            guard let (length, afterLength) = readVarint(data, offset),
+                  length <= UInt64(Int.max) else {
                 return nil
             }
             return slice(data, afterLength, count: Int(length)).map { (.data($0.0), $0.1) }
@@ -96,7 +100,8 @@ enum Protobuf {
     }
 
     private static func slice(_ data: Data, _ offset: Int, count: Int) -> (Data, Int)? {
-        guard count >= 0, offset + count <= data.count else {
+        guard offset >= 0, count >= 0, offset <= data.count,
+              count <= data.count - offset else {
             return nil
         }
         let start = data.startIndex + offset
@@ -109,6 +114,11 @@ enum Protobuf {
         var offset = offset
         while offset < data.count, shift < 64 {
             let byte = data[data.startIndex + offset]
+            // The tenth protobuf varint byte can carry only bit 0. Reject
+            // overflow rather than silently truncating a malicious value.
+            if shift == 63, byte & 0x7E != 0 {
+                return nil
+            }
             value |= UInt64(byte & 0x7F) << shift
             offset += 1
             if byte & 0x80 == 0 {
