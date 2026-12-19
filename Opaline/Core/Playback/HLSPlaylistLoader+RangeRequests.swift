@@ -102,36 +102,56 @@ extension HLSPlaylistLoader {
             ))
             return
         }
-        if UMPReader.isSABRErrorResponse(data) {
-            AppLog.hls(
-                "Morphe fallback: plain media URL returned UMP SABR error"
-            )
-            request.finishLoading(with: rangeError(
-                code: 44,
-                message: "UMP SABR error response"
-            ))
+        guard !UMPReader.isSABRErrorResponse(data) else {
+            failSABRError(request)
             return
         }
-        guard http.statusCode == 206 || http.statusCode == 200,
-              let bytes = requestedBytes(
-                  data,
-                  statusCode: http.statusCode,
-                  range: range
-              ),
-              !bytes.isEmpty else {
-            AppLog.hls(
-                "media range failed: HTTP \(http.statusCode) "
-                    + "offset=\(range.offset) length=\(range.length)"
-            )
-            request.finishLoading(with: rangeError(
-                code: http.statusCode,
-                message: "Media range request failed"
-            ))
+        guard let bytes = acceptedRangeBytes(data, response: http, range: range) else {
+            failHTTPRange(request, statusCode: http.statusCode, range: range)
             return
         }
         fillMediaInformation(request, source: source)
         request.dataRequest?.respond(with: bytes)
         request.finishLoading()
+    }
+
+    private func failSABRError(_ request: AVAssetResourceLoadingRequest) {
+        AppLog.hls("Morphe fallback: plain media URL returned UMP SABR error")
+        request.finishLoading(with: rangeError(
+            code: 44,
+            message: "UMP SABR error response"
+        ))
+    }
+
+    private func acceptedRangeBytes(
+        _ data: Data,
+        response: HTTPURLResponse,
+        range: (offset: Int64, end: Int64, length: Int64)
+    ) -> Data? {
+        guard response.statusCode == 206 || response.statusCode == 200,
+              let bytes = requestedBytes(
+                  data,
+                  statusCode: response.statusCode,
+                  range: range
+              ), !bytes.isEmpty else {
+            return nil
+        }
+        return bytes
+    }
+
+    private func failHTTPRange(
+        _ request: AVAssetResourceLoadingRequest,
+        statusCode: Int,
+        range: (offset: Int64, end: Int64, length: Int64)
+    ) {
+        AppLog.hls(
+            "media range failed: HTTP \(statusCode) "
+                + "offset=\(range.offset) length=\(range.length)"
+        )
+        request.finishLoading(with: rangeError(
+            code: statusCode,
+            message: "Media range request failed"
+        ))
     }
 
     private func requestedBytes(
