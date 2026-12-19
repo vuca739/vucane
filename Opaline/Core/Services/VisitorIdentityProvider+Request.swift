@@ -1,6 +1,6 @@
 import Foundation
 
-private extension VisitorIdentityProvider {
+extension VisitorIdentityProvider {
     func makeRequest(
         for client: PlaybackClient,
         authorization: String?
