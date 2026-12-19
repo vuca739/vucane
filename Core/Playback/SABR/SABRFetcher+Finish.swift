@@ -45,9 +45,20 @@ extension SABRFetcher {
             )
             return
         }
-        apply(collector.policy)
-        applyNoDataTimeout(collector.noDataTimeoutMs)
-        contextStore.apply(collector.contextParts)
+        guard applyResponseState(
+            policy: collector.policy,
+            noDataTimeoutMs: collector.noDataTimeoutMs,
+            contextParts: collector.contextParts,
+            sessionGeneration: context.sessionGeneration
+        ) else {
+            fetch(
+                collector.request,
+                protectionRetryCount: 0,
+                reloadRetryCount: context.reloadRetryCount,
+                completion: completion
+            )
+            return
+        }
         guard validate(result, collector: collector, completion: completion) else {
             return
         }

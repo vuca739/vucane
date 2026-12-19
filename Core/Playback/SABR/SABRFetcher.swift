@@ -359,29 +359,35 @@ final class SABRFetcher {
         collector.append(chunk)
     }
 
-    func apply(_ policy: SABRPolicy?) {
-        guard let policy else {
-            return
-        }
+    /// Applies all response-owned session state atomically against the
+    /// generation that issued the request. A late response must not overwrite
+    /// the contexts or pacing of a freshly reloaded player session.
+    func applyResponseState(
+        policy: SABRPolicy?,
+        noDataTimeoutMs: Int?,
+        contextParts: [SABRContextPart],
+        sessionGeneration expectedGeneration: Int
+    ) -> Bool {
         lock.lock()
-        if let cookie = policy.playbackCookie {
-            playbackCookie = cookie
+        defer { lock.unlock() }
+        guard !stopped, sessionGeneration == expectedGeneration else {
+            return false
         }
-        if policy.backoffMs > 0 {
-            let boundedBackoffMs = min(policy.backoffMs, 60_000)
-            backoffUntil = Date().addingTimeInterval(Double(boundedBackoffMs) / 1_000)
-            AppLog.hls("sabr backoff \(boundedBackoffMs)ms (server \(policy.backoffMs)ms)")
+        if let policy {
+            if let cookie = policy.playbackCookie {
+                playbackCookie = cookie
+            }
+            if policy.backoffMs > 0 {
+                let boundedBackoffMs = min(policy.backoffMs, 60_000)
+                backoffUntil = Date().addingTimeInterval(Double(boundedBackoffMs) / 1_000)
+                AppLog.hls("sabr backoff \(boundedBackoffMs)ms (server \(policy.backoffMs)ms)")
+            }
         }
-        lock.unlock()
-    }
-
-    func applyNoDataTimeout(_ timeoutMs: Int?) {
-        guard let timeoutMs, timeoutMs > 0 else {
-            return
+        if let timeoutMs = noDataTimeoutMs, timeoutMs > 0 {
+            requestTimeout = Double(min(max(timeoutMs, 1_000), 60_000)) / 1_000
         }
-        lock.lock()
-        requestTimeout = Double(min(max(timeoutMs, 1_000), 60_000)) / 1_000
-        lock.unlock()
+        contextStore.apply(contextParts)
+        return true
     }
 
     private func stateFor(_ request: SABRSegmentRequest) -> RequestState {
