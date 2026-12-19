@@ -36,6 +36,8 @@ final class SABRFetcher {
         let sabrContexts: SABRContextSnapshot
         let timeout: TimeInterval
         let ustreamerConfig: Data
+        let requestURL: URL
+        let sessionGeneration: Int
     }
 
     private let transport: HTTPTransport
@@ -56,6 +58,7 @@ final class SABRFetcher {
     private var requestNumber = 0
     private var requestTimeout: TimeInterval = 20
     private var stopped = false
+    private var sessionGeneration = 0
     private var reloadInProgress = false
     private var reloadWaiters: [((Result<(URL, Data), Error>) -> Void)] = []
 
@@ -75,6 +78,12 @@ final class SABRFetcher {
         lock.lock()
         defer { lock.unlock() }
         return stopped
+    }
+
+    func isCurrentSession(_ generation: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return sessionGeneration == generation && !stopped
     }
 
     func stop() {
@@ -119,8 +128,9 @@ final class SABRFetcher {
                 self.lastRequestedMs.removeAll()
                 self.playbackCookie = nil
                 self.backoffUntil = .distantPast
-                self.lock.unlock()
+                self.sessionGeneration += 1
                 self.contextStore.reset()
+                self.lock.unlock()
             }
             self.completeReload(result, completion: completion)
         }
@@ -196,8 +206,8 @@ final class SABRFetcher {
     ) {
         let collector = SABRSegmentCollector(request: request)
         let started = Date()
-        let request = httpRequest(for: request)
-        transport.stream(request, cancellationToken: nil) { [weak self] chunk in
+        let requestState = httpRequest(for: request)
+        transport.stream(requestState.request, cancellationToken: nil) { [weak self] chunk in
             self?.consume(chunk, with: collector)
             // Stop the moment the segment is whole: the rest of the response is
             // the stream running on past what this request was about.
@@ -210,7 +220,8 @@ final class SABRFetcher {
                     started: started,
                     protectionRetryCount: protectionRetryCount,
                     redirectCount: redirectCount,
-                    reloadRetryCount: reloadRetryCount
+                    reloadRetryCount: reloadRetryCount,
+                    sessionGeneration: requestState.sessionGeneration
                 ),
                 completion: completion
             )
@@ -278,21 +289,20 @@ final class SABRFetcher {
             cookie: playbackCookie,
             sabrContexts: contextStore.snapshot(),
             timeout: requestTimeout,
-            ustreamerConfig: ustreamerConfig
+            ustreamerConfig: ustreamerConfig,
+            requestURL: redirectedURL ?? url,
+            sessionGeneration: sessionGeneration
         )
     }
 
-    private func httpRequest(for request: SABRSegmentRequest) -> HTTPRequest {
+    private func httpRequest(for request: SABRSegmentRequest) -> (request: HTTPRequest, sessionGeneration: Int) {
         let state = stateFor(request)
-        lock.lock()
-        let requestURL = redirectedURL ?? url
-        lock.unlock()
         var headers = identity.client.streamHeaders(visitorData: identity.visitorData)
         headers[HTTPHeader.contentType] = "application/x-protobuf"
-        return HTTPRequest(
+        let httpRequest = HTTPRequest(
             method: .post,
             // The streaming URL always carries a query, so appending is safe.
-            url: URL(string: "\(requestURL.absoluteString)&rn=\(state.number)") ?? requestURL,
+            url: URL(string: "\(state.requestURL.absoluteString)&rn=\(state.number)") ?? state.requestURL,
             headers: headers,
             body: SABRRequest.segment(
                 ustreamerConfig: state.ustreamerConfig,
@@ -314,5 +324,6 @@ final class SABRFetcher {
             sendsCookies: false,
             isPlayback: true
         )
+        return (httpRequest, state.sessionGeneration)
     }
 }

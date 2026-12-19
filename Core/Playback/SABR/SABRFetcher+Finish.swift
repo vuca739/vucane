@@ -6,6 +6,7 @@ struct SABRFinishContext {
     let protectionRetryCount: Int
     let redirectCount: Int
     let reloadRetryCount: Int
+    let sessionGeneration: Int
 }
 
 extension SABRFetcher {
@@ -15,6 +16,15 @@ extension SABRFetcher {
         context: SABRFinishContext,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
+        guard isCurrentSession(context.sessionGeneration) else {
+            fetch(
+                collector.request,
+                protectionRetryCount: 0,
+                reloadRetryCount: context.reloadRetryCount,
+                completion: completion
+            )
+            return
+        }
         if let token = collector.reloadPlaybackToken {
             reloadAndRetry(
                 token,
