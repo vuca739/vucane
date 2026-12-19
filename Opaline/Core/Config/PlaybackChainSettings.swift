@@ -6,10 +6,12 @@ import Foundation
 /// moved, the ladder was wrong in a way only a release could fix. This is the
 /// same decision expressed as data, so it can be reordered on the device.
 enum PlaybackChainSettings {
-    /// Prefer the authenticated TV session when the user is signed in.
-    /// Signed-out users have this step filtered out and keep the anonymous
-    /// visionOS path unchanged.
+    /// Keep the known-good visionOS path first. TV SABR remains a fallback:
+    /// putting it first caused ordinary videos to enter the failing TV stream.
     static let defaultOrder = [
+        "visionos.range", "visionos.sabr", "tv.sabr", "progressive"
+    ]
+    private static let previousTVFirstDefault = [
         "tv.sabr", "visionos.range", "visionos.sabr", "progressive"
     ]
     /// Everything is on by default: a step that cannot run (TV without an
@@ -21,6 +23,11 @@ enum PlaybackChainSettings {
             let stored = UserDefaults.standard
                 .stringArray(forKey: UserDefaultsKeys.Debug.playbackChainOrder)
             guard let stored, !stored.isEmpty else {
+                return defaultOrder
+            }
+            // Migrate only the exact former default. Preserve an order the
+            // user deliberately customized.
+            if stored == previousTVFirstDefault {
                 return defaultOrder
             }
             // A step added by a later version is unknown to the stored order;
