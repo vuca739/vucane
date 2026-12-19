@@ -28,7 +28,10 @@ extension InnertubeVideoSource {
             return
         }
         let stream = deliveryFactory.make(
-            client: client, transport: transport, poToken: sabrPoToken
+            client: client,
+            transport: transport,
+            poToken: sabrPoToken,
+            visitorData: request.info.visitorData
         )
         delivery = stream
         let started = CACurrentMediaTime()
