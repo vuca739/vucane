@@ -6,6 +6,7 @@ struct OAuthTokens: Codable {
     var expiryDate: Date
     var clientId: String
     var clientSecret: String
+    var usesGoogleSignIn: Bool? = nil
     var isExpired: Bool { expiryDate.timeIntervalSinceNow < 60 }
 }
 
