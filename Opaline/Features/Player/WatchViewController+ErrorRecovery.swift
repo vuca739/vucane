@@ -24,10 +24,15 @@ extension WatchViewController {
             && (statusCode == 404
                 || comment.localizedCaseInsensitiveContains("HTTP 404"))
         let message = isSABRHTTP404
-            ? "SABR returned no media — advancing to fallback source"
+            ? "SABR returned no media — refreshing player response and session"
             : "stream error detected — refreshing playback source"
         AppLog.player(message)
-        recoverPlayback(advanceToNextSource: isSABRHTTP404)
+
+        // First recovery rebuilds the player response and the SABR session.
+        // Only a repeated failure spends the next source in the configured
+        // chain. Advancing immediately can land on Android progressive even
+        // when that response has no progressive URL at all.
+        recoverPlayback()
     }
 
     private func shouldRecoverPlayback(
