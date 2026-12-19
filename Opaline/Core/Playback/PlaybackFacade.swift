@@ -163,20 +163,10 @@ extension PlaybackFacade {
         advanceToNextSource: Bool = false
     ) -> Bool {
         guard let videoId = currentVideoId,
-              let apiClient = currentApiClient else {
+              let apiClient = currentApiClient,
+              beginRecoveryAttempt() else {
             return false
         }
-        if let last = lastRecoveryAt,
-           Date().timeIntervalSince(last) > Self.recoveryStreakWindow {
-            recoveryAttempts = 0
-        }
-        lastRecoveryAt = Date()
-        recoveryAttempts += 1
-        guard recoveryAttempts <= 2 else {
-            AppLog.player("recovery: retries spent, giving up")
-            return false
-        }
-        AppLog.player("recovery attempt \(recoveryAttempts)")
         if advanceToNextSource,
            advanceToNextSourceFallback(
                videoId: videoId,
@@ -184,8 +174,6 @@ extension PlaybackFacade {
            ) {
             return true
         }
-        // Once for a URL that simply expired; the second time the step itself
-        // is failing, so the video goes to the next step in the user's chain.
         guard recoveryAttempts > 1, let chain = activeChain else {
             start(
                 videoId: videoId,
@@ -200,29 +188,19 @@ extension PlaybackFacade {
         return true
     }
 
-    /// SABR empty-media responses should move to the next configured source.
-    private func advanceToNextSourceFallback(
-        videoId: String,
-        cancellationToken: CancellationToken
-    ) -> Bool {
-        guard let chain = activeChain else {
+    private func beginRecoveryAttempt() -> Bool {
+        if let last = lastRecoveryAt,
+           Date().timeIntervalSince(last) > Self.recoveryStreakWindow {
+            recoveryAttempts = 0
+        }
+        lastRecoveryAt = Date()
+        recoveryAttempts += 1
+        guard recoveryAttempts <= 2 else {
+            AppLog.player("recovery: retries spent, giving up")
             return false
         }
-        context?.updateStatusLabel("player.status.refreshing".localized)
-        advanceChain(chain, videoId: videoId, cancellationToken: cancellationToken)
+        AppLog.player("recovery attempt \\(recoveryAttempts)")
         return true
-    }
-
-    private func advanceChain(
-        _ chain: FallbackChainSource,
-        videoId: String,
-        cancellationToken: CancellationToken
-    ) {
-        chain.advance(videoId: videoId, cancellation: cancellationToken) { [weak self] result in
-            DispatchQueue.main.async {
-                self?.handlePrepared(result, cancellation: cancellationToken)
-            }
-        }
     }
 
     private func handlePrepared(
