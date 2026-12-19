@@ -246,17 +246,22 @@ extension WatchViewController {
                 + " comment=\(comment),"
                 + " uri=\(uri)"
         )
-        let activeSource = playbackFacade.activeChain?.active?.name.lowercased() ?? ""
-        let isSABRSegmentFailure = last.errorStatusCode == 404
-            && activeSource.contains("sabr")
-        if last.errorStatusCode == 403 || isSABRSegmentFailure {
+        let sourceName = playbackFacade.activeChain?.active?.name ?? ""
+        if shouldRecoverPlayback(for: last.errorStatusCode, sourceName: sourceName) {
             hasSeenPlaybackError = true
             if !isRecoveringPlayback {
-                let reason = isSABRSegmentFailure ? "SABR segment 404" : "403"
-                AppLog.player("\(reason) detected — refreshing playback source")
+                AppLog.player("stream error detected — refreshing playback source")
                 recoverPlayback()
             }
         }
+    }
+
+    private func shouldRecoverPlayback(
+        for statusCode: Int,
+        sourceName: String
+    ) -> Bool {
+        statusCode == 403
+            || (statusCode == 404 && sourceName.lowercased().contains("sabr"))
     }
 
     func showPlaybackError(_ message: String) {
