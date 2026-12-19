@@ -47,6 +47,10 @@ extension SABRFetcher {
             completion(.failure(failure))
             return
         }
+        if collector.streamProtectionStatus == 3 {
+            completion(.failure(SABRError.server("stream protection requires unsupported attestation")))
+            return
+        }
         guard let data = collector.segment else {
             retryOrFailMissingMedia(
                 collector,
