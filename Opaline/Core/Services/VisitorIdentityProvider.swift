@@ -84,7 +84,7 @@ final class VisitorIdentityProvider {
         lock.lock()
         cache.removeAll()
         retryAfter.removeAll()
-        let callbacks = inFlight.values.flatMap(\\.completions)
+        let callbacks = inFlight.values.flatMap(\.completions)
         inFlight.removeAll()
         persistCacheLocked()
         lock.unlock()
