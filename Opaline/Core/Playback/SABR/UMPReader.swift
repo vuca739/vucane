@@ -39,8 +39,8 @@ enum UMPPartType: Int {
 /// Incremental reader for UMP's length-prefixed framing.
 ///
 /// A response is a flat run of `(type, size, payload)` triples, both numbers in
-/// UMP's own varint — unrelated to protobuf's: the byte count is encoded in the
-/// leading bits of the first byte, and the remaining bytes are little-endian.
+/// UMP's own varint — unrelated to protobuf's: the byte count is encoded in
+/// the leading bits of the first byte, and the remaining bytes are little-endian.
 final class UMPReader {
     private var buffer = Data()
 
@@ -74,6 +74,21 @@ final class UMPReader {
         let head = first & (0xFF >> length)
         let tail = readLittleEndian(data, offset + 1, count: length - 1)
         return (head + Int(tail) << (8 - length), offset + length)
+    }
+
+    /// Morphe's plain-stream fallback checks the first UMP part before handing
+    /// the response to the native player. A SABR error can arrive as HTTP 200,
+    /// so status-code validation alone would mistake the protobuf envelope for
+    /// media bytes.
+    static func isSABRErrorResponse(_ data: Data) -> Bool {
+        guard let (type, afterType) = readVarint(data, 0),
+              type == UMPPartType.sabrError.rawValue,
+              let (size, afterSize) = readVarint(data, afterType),
+              size >= 0,
+              afterSize + size <= data.count else {
+            return false
+        }
+        return true
     }
 
     private static func readLittleEndian(
