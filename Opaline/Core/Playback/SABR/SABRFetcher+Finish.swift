@@ -16,8 +16,12 @@ extension SABRFetcher {
     ) {
         apply(collector.policy)
         contextStore.apply(collector.contextParts)
-        guard validate(result, collector: collector, completion: completion) else { return }
-        if followRedirectIfNeeded(collector, context: context, completion: completion) { return }
+        guard validate(result, collector: collector, completion: completion) else {
+            return
+        }
+        if followRedirectIfNeeded(collector, context: context, completion: completion) {
+            return
+        }
         if let failure = collector.failure {
             completion(.failure(failure))
             return
@@ -57,7 +61,9 @@ extension SABRFetcher {
         context: SABRFinishContext,
         completion: @escaping (Result<Data, Error>) -> Void
     ) -> Bool {
-        guard let redirect = collector.redirectURL else { return false }
+        guard let redirect = collector.redirectURL else {
+            return false
+        }
         guard context.redirectCount < 5 else {
             completion(.failure(SABRError.server("too many SABR redirects")))
             return true
