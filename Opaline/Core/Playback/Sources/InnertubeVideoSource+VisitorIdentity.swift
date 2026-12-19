@@ -61,40 +61,66 @@ extension InnertubeVideoSource {
         }
         currentVideoId = videoId
         mintingTokenIfNeeded(videoId: videoId) { [weak self] poToken in
-            guard let self, cancellation?.isCancelled != true else {
-                return
-            }
-            let cacheKey = PlaybackResponseCache.key(
+            self?.fetchInfoWithToken(
+                poToken,
                 videoId: videoId,
-                client: self.client,
-                poToken: poToken
+                cancellation: cancellation,
+                completion: completion
             )
-            if let cached = PlaybackResponseCache.value(for: cacheKey) {
-                AppLog.player(
-                    "player response cache hit: video=\(videoId), client=\(self.client.name)"
-                )
-                completion(.success(cached))
-                return
-            }
-            self.apiClient.fetchDirectPlayback(
+        }
+    }
+
+    private func fetchInfoWithToken(
+        _ poToken: String?,
+        videoId: String,
+        cancellation: CancellationToken?,
+        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
+    ) {
+        guard let self, cancellation?.isCancelled != true else { return }
+        let cacheKey = PlaybackResponseCache.key(
+            videoId: videoId,
+            client: client,
+            poToken: poToken
+        )
+        if let cached = PlaybackResponseCache.value(for: cacheKey) {
+            AppLog.player(
+                "player response cache hit: video=\\(videoId), client=\\(client.name)"
+            )
+            completion(.success(cached))
+            return
+        }
+        requestPlaybackInfo(
+            poToken,
+            videoId: videoId,
+            cancellation: cancellation,
+            cacheKey: cacheKey,
+            completion: completion
+        )
+    }
+
+    private func requestPlaybackInfo(
+        _ poToken: String?,
+        videoId: String,
+        cancellation: CancellationToken?,
+        cacheKey: AnyHashable,
+        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
+    ) {
+        apiClient.fetchDirectPlayback(
+            videoId: videoId,
+            client: client,
+            poToken: poToken,
+            cancellationToken: cancellation
+        ) { [weak self] result in
+            guard let self, cancellation?.isCancelled != true else { return }
+            self.handleVisitorIdentityResult(
+                result,
                 videoId: videoId,
-                client: self.client,
-                poToken: poToken,
-                cancellationToken: cancellation
-            ) { [weak self] result in
-                guard let self, cancellation?.isCancelled != true else {
-                    return
+                cancellation: cancellation
+            ) { validated in
+                if case .success(let info) = validated {
+                    PlaybackResponseCache.store(info, for: cacheKey)
                 }
-                self.handleVisitorIdentityResult(
-                    result,
-                    videoId: videoId,
-                    cancellation: cancellation
-                ) { validated in
-                    if case .success(let info) = validated {
-                        PlaybackResponseCache.store(info, for: cacheKey)
-                    }
-                    completion(validated)
-                }
+                completion(validated)
             }
         }
     }
@@ -130,7 +156,7 @@ extension InnertubeVideoSource {
         guard attempt < VisitorIdentityRetryPolicy.maxAttempts else {
             AppLog.player(
                 "VISIONOS pcm2=yes persisted after "
-                    + "\(VisitorIdentityRetryPolicy.maxAttempts) visitor IDs; "
+                    + "\\(VisitorIdentityRetryPolicy.maxAttempts) visitor IDs; "
                     + "skipping this client"
             )
             completion(.failure(VisitorIdentityRetryPolicy.attestationError))
@@ -138,7 +164,7 @@ extension InnertubeVideoSource {
         }
         AppLog.player(
             "VISIONOS pcm2=yes — refreshing visitor identity "
-                + "\(attempt + 1)/\(VisitorIdentityRetryPolicy.maxAttempts)"
+                + "\\(attempt + 1)/\\(VisitorIdentityRetryPolicy.maxAttempts)"
         )
         VisitorIdentityProvider.shared.discardVisitorData(for: client)
         InnertubeSession.invalidateVisitorIdentity(
