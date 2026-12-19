@@ -32,15 +32,14 @@ enum HLSGenerator {
     /// begins there instead of buffering the opening and being seeked away
     /// from it the moment the item turns ready.
     static func mediaPlaylist(
-        url: URL,
-        resourceURI: String? = nil,
+        resourceURI: String,
         initBytes: Int,
         dataStartOffset: Int64,
         segments: [SidxSegment],
         startAt: Double? = nil
     ) -> String {
         let maxDur = segments.map(\.duration).max() ?? 5
-        let urlStr = resourceURI ?? url.absoluteString
+        let urlStr = resourceURI
         var lines: [String] = []
         lines.append("#EXTM3U")
         lines.append("#EXT-X-VERSION:7")
