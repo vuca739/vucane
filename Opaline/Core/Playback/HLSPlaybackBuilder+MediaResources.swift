@@ -3,6 +3,38 @@ import Foundation
 // MARK: - Media resource registration
 
 extension HLSPlaybackBuilder {
+    private enum MediaTrack {
+        case video
+        case audio
+
+        var path: String {
+            switch self {
+            case .video:
+                return "video"
+            case .audio:
+                return "audio"
+            }
+        }
+
+        func url(in input: BuildInput) -> URL {
+            switch self {
+            case .video:
+                return input.videoURL
+            case .audio:
+                return input.audioURL
+            }
+        }
+
+        func format(in input: BuildInput) -> DashFormatInfo {
+            switch self {
+            case .video:
+                return input.videoFormat
+            case .audio:
+                return input.audioFormat
+            }
+        }
+    }
+
     static func registerMediaPlaylists(
         on loader: HLSPlaylistLoader,
         input: BuildInput,
@@ -12,18 +44,10 @@ extension HLSPlaybackBuilder {
         let vidFmt = input.videoFormat
         let audFmt = input.audioFormat
         let videoURI = registerRangeSource(
-            path: "video",
-            url: input.videoURL,
-            format: vidFmt,
-            input: input,
-            loader: loader
+            track: .video, input: input, loader: loader
         )
         let audioURI = registerRangeSource(
-            path: "audio",
-            url: input.audioURL,
-            format: audFmt,
-            input: input,
-            loader: loader
+            track: .audio, input: input, loader: loader
         )
         let videoPl = mediaPlaylist(
             uri: videoURI,
@@ -57,15 +81,15 @@ extension HLSPlaybackBuilder {
     }
 
     private static func registerRangeSource(
-        path: String,
-        url: URL,
-        format: DashFormatInfo,
+        track: MediaTrack,
         input: BuildInput,
         loader: HLSPlaylistLoader
     ) -> String {
+        let path = track.path
+        let format = track.format(in: input)
         loader.registerRangeSource(
             path: path,
-            url: url,
+            url: track.url(in: input),
             headers: input.headers,
             contentLength: format.contentLength
         )
