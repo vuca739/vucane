@@ -246,12 +246,14 @@ extension WatchViewController {
                 + " comment=\(comment),"
                 + " uri=\(uri)"
         )
-        if last.errorStatusCode == 403 {
+        let activeSource = playbackFacade.activeChain?.active?.name.lowercased() ?? ""
+        let isSABRSegmentFailure = last.errorStatusCode == 404
+            && activeSource.contains("sabr")
+        if last.errorStatusCode == 403 || isSABRSegmentFailure {
             hasSeenPlaybackError = true
             if !isRecoveringPlayback {
-                AppLog.player(
-                    "403 detected — scheduling recovery"
-                )
+                let reason = isSABRSegmentFailure ? "SABR segment 404" : "403"
+                AppLog.player("\(reason) detected — refreshing playback source")
                 recoverPlayback()
             }
         }
