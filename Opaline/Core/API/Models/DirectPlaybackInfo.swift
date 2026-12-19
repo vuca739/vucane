@@ -77,7 +77,7 @@ struct DirectPlaybackInfo {
     let videoItag: Int?
     let audioItag: Int?
     let qualityLabel: String?
-    let visitorData: String?
+    var visitorData: String?
     let hasPlaybackUstreamerConfig: Bool
     let dashVideoFormat: DashFormatInfo?
     let dashAudioFormat: DashFormatInfo?

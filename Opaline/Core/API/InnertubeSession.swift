@@ -117,6 +117,7 @@ extension InnertubeSession {
     ) {
         if bumpGeneration {
             identityGeneration += 1
+            VisitorIdentityProvider.shared.discardAllVisitorData()
         }
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: UserDefaultsKeys.Innertube.visitorData)

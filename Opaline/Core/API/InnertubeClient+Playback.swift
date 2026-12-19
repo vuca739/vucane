@@ -168,6 +168,9 @@ extension InnertubeClient {
                 json: json, videoId: videoId, client: client
             ) { hitBotCheck = true }
         } completion: { result in
+            let result = result.map {
+                $0.fillingVisitorData(visitorData)
+            }
             // A bot check is worth telling the user about — "playback failed"
             // sends them hunting for a problem in the app.
             if case .failure = result, hitBotCheck {
@@ -277,5 +280,17 @@ private extension InnertubeClient {
         }
         client.decoratePlayerBody(&body)
         return body
+    }
+}
+
+
+private extension DirectPlaybackInfo {
+    func fillingVisitorData(_ fallback: String?) -> DirectPlaybackInfo {
+        guard visitorData == nil, let fallback = fallback else {
+            return self
+        }
+        var copy = self
+        copy.visitorData = fallback
+        return copy
     }
 }

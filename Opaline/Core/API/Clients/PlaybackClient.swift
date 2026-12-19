@@ -47,6 +47,8 @@ enum PlaybackAuthorization {
 protocol PlaybackClient {
     /// Innertube's own name for the client, e.g. `VISIONOS`.
     var name: String { get }
+    /// Stable per-profile cache key; defaults to the Innertube client name.
+    var visitorIdentityKey: String { get }
     var version: String { get }
     /// The `X-Youtube-Client-Name` number, e.g. `101`.
     var headerName: String { get }
@@ -91,6 +93,7 @@ protocol PlaybackClient {
 // MARK: - Shared behaviour
 
 extension PlaybackClient {
+    var visitorIdentityKey: String { name }
     var needsSignatureSolver: Bool { false }
     var listsAudioTracks: Bool { false }
     func poTokenBinding(videoId: String) -> String? { nil }
@@ -114,9 +117,10 @@ extension PlaybackClient {
         case .bearer:
             headers[HTTPHeader.authorization] = "Bearer \(token)"
         case .anonymous:
-            if let visitorData, !visitorData.isEmpty {
-                headers[HTTPHeader.xGoogVisitorId] = visitorData
-            }
+            break
+        }
+        if let visitorData, !visitorData.isEmpty {
+            headers[HTTPHeader.xGoogVisitorId] = visitorData
         }
         return headers
     }

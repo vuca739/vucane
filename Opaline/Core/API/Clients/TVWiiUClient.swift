@@ -13,6 +13,7 @@ struct TVWiiUClient: PlaybackClient {
     private let tv = TVClient()
 
     var name: String { tv.name }
+    var visitorIdentityKey: String { "TVHTML5_WIIU" }
     var version: String { tv.version }
     var headerName: String { tv.headerName }
     var userAgent: String { Self.wiiUUserAgent }
