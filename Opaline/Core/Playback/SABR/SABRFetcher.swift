@@ -208,7 +208,7 @@ final class SABRFetcher {
         return HTTPRequest(
             method: .post,
             // The streaming URL always carries a query, so appending is safe.
-            url: URL(string: "\(url.absoluteString)&rn=\(state.number)") ?? url,
+            url: URL(string: "\(requestURL.absoluteString)&rn=\(state.number)") ?? requestURL,
             headers: headers,
             body: SABRRequest.segment(
                 ustreamerConfig: ustreamerConfig,
