@@ -1,6 +1,5 @@
 import UIKit
 import SafariServices
-import GoogleSignIn
 
 final class AuthViewController: UIViewController {
     var onAuthorized: (() -> Void)?
@@ -13,8 +12,8 @@ final class AuthViewController: UIViewController {
     let openButton = UIButton(type: .system)
     let copyButton = UIButton(type: .system)
     private let anonymousButton = UIButton(type: .system)
-    private let googleButton = UIButton(type: .system)
-    private let tvLoginButton = UIButton(type: .system)
+    let googleButton = UIButton(type: .system)
+    let tvLoginButton = UIButton(type: .system)
     let spinner = UIActivityIndicatorView(style: .white)
     private let contentStack = UIStackView()
 
@@ -77,55 +76,6 @@ final class AuthViewController: UIViewController {
         }
     }
 
-    @objc
-    private func startTVLogin() {
-        googleButton.isHidden = true
-        tvLoginButton.isHidden = true
-        statusLabel.text = "auth.fetchingCode".localized
-        spinner.startAnimating()
-        startAuth()
-    }
-
-    @objc
-    private func signInWithGoogle() {
-        googleButton.isEnabled = false
-        tvLoginButton.isEnabled = false
-        statusLabel.text = "Connecting to Google…"
-        spinner.startAnimating()
-        let scopes = [
-            "https://www.googleapis.com/auth/youtube",
-            "https://www.googleapis.com/auth/youtube-paid-content"
-        ]
-        GIDSignIn.sharedInstance.signIn(
-            withPresenting: self,
-            hint: nil,
-            additionalScopes: scopes
-        ) { [weak self] result, error in
-            guard let self else { return }
-            guard let user = result?.user, error == nil else {
-                self.spinner.stopAnimating()
-                self.googleButton.isEnabled = true
-                self.tvLoginButton.isEnabled = true
-                self.statusLabel.text = error?.localizedDescription
-                    ?? "Google sign-in was cancelled."
-                return
-            }
-            user.refreshTokensIfNeeded { refreshedUser, refreshError in
-                guard let refreshedUser, refreshError == nil else {
-                    self.spinner.stopAnimating()
-                    self.googleButton.isEnabled = true
-                    self.tvLoginButton.isEnabled = true
-                    self.statusLabel.text = refreshError?.localizedDescription
-                        ?? "Could not refresh Google credentials."
-                    return
-                }
-                OAuthClient.shared.saveGoogleSignIn(refreshedUser)
-                OAuthClient.shared.isAnonymous = false
-                UserProfileStore.shared.load()
-                self.onAuthorized?()
-            }
-        }
-    }
 }
 
 // MARK: - Configuration
