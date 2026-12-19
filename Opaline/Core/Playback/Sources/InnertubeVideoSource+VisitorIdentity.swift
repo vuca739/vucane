@@ -76,7 +76,7 @@ extension InnertubeVideoSource {
         cancellation: CancellationToken?,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
-        guard let self, cancellation?.isCancelled != true else { return }
+        guard cancellation?.isCancelled != true else { return }
         let cacheKey = PlaybackResponseCache.key(
             videoId: videoId,
             client: client,
