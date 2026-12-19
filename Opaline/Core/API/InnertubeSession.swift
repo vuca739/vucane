@@ -111,8 +111,13 @@ extension InnertubeSession {
     /// check, and when googlevideo throttles the identity — either way it would
     /// otherwise stay cached for the full TTL and keep every source failing.
     /// Account cookies are left untouched: minting is fully anonymous.
-    static func invalidateVisitorIdentity(reason: String = "bot check") {
-        identityGeneration += 1
+    static func invalidateVisitorIdentity(
+        reason: String = "bot check",
+        bumpGeneration: Bool = true
+    ) {
+        if bumpGeneration {
+            identityGeneration += 1
+        }
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: UserDefaultsKeys.Innertube.visitorData)
         defaults.removeObject(forKey: UserDefaultsKeys.Innertube.visitorDataDate)
