@@ -97,6 +97,18 @@ extension InnertubeVideoSource {
             completion(result)
             return
         }
+        retryWithFreshVisitorIdentity(
+            videoId: videoId,
+            cancellation: cancellation,
+            completion: completion
+        )
+    }
+
+    private func retryWithFreshVisitorIdentity(
+        videoId: String,
+        cancellation: CancellationToken?,
+        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
+    ) {
         let attempt = VisitorIdentityRetryCoordinator.recordRejection(for: videoId)
         guard attempt < VisitorIdentityRetryPolicy.maxAttempts else {
             AppLog.player(
