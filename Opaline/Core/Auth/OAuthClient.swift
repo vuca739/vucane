@@ -45,7 +45,6 @@ final class OAuthClient {
         self.transport = transport
         tokens = loadFromKeychain()
     }
-
 }
 
 extension OAuthClient {
@@ -198,10 +197,17 @@ extension OAuthClient {
         tokens: OAuthTokens,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
-        if tokens.usesGoogleSignIn == true {
+        if tokens.usesGoogleSignIn {
             refreshGoogleSignIn(completion: completion)
-            return
+        } else {
+            refreshLegacyToken(tokens: tokens, completion: completion)
         }
+    }
+
+    private func refreshLegacyToken(
+        tokens: OAuthTokens,
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
         let body: [String: Any] = [
             "client_id": tokens.clientId,
             "client_secret": tokens.clientSecret,
@@ -218,7 +224,7 @@ extension OAuthClient {
             switch result {
             case .failure(let error):
                 AppLog.auth(
-                    "refresh request failed: \(error.localizedDescription)"
+                    "refresh request failed: \\(error.localizedDescription)"
                 )
                 completion(.failure(error))
             case .success(let data):
