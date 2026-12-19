@@ -168,6 +168,9 @@ extension PlaybackFacade {
               beginRecoveryAttempt() else {
             return false
         }
+        // A recovery must fetch a fresh Player Response; never reuse signed
+        // media URLs that may have expired or been rejected by googlevideo.
+        PlaybackResponseCache.invalidate(videoId: videoId)
         if advanceToNextSource,
            advanceToNextSourceFallback(
                videoId: videoId,
