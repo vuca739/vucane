@@ -34,7 +34,7 @@ final class SABRSegmentCollector {
     private(set) var redirectURL: URL?
     /// Token supplied by UMP part 46 for the next /player request.
     private(set) var reloadPlaybackToken: String?
-    /// Server-directed seek target from UMP part 45, normalized to milliseconds.
+    /// Source identifier from UMP part 45 (field 3).
     private(set) var seekSource: Int?
     /// What was collected, for the next request to acknowledge.
     private(set) var deliveredRange: SABRBufferedRange?
@@ -245,7 +245,9 @@ final class SABRSegmentCollector {
     }
 
     private func finishIfWanted(_ payload: Data) {
-        guard let (id, _) = Protobuf.readVarint(payload, 0), Int(id) == wantedHeaderId else {
+        guard let (id, _) = Protobuf.readVarint(payload, 0),
+              let wantedHeaderId, wantedHeaderId >= 0,
+              id == UInt64(wantedHeaderId) else {
             return
         }
         isDone = true
