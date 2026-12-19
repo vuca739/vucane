@@ -194,8 +194,8 @@ final class SABRFetcher {
 
     private func httpRequest(for request: SABRSegmentRequest) -> HTTPRequest {
         let state = stateFor(request)
-        var headers = [HTTPHeader.contentType: "application/x-protobuf"]
-        headers[HTTPHeader.userAgent] = identity.client.userAgent
+        var headers = identity.client.streamHeaders(visitorData: identity.visitorData)
+        headers[HTTPHeader.contentType] = "application/x-protobuf"
         return HTTPRequest(
             method: .post,
             // The streaming URL always carries a query, so appending is safe.
