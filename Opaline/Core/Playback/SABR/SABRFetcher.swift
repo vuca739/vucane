@@ -236,11 +236,7 @@ extension SABRFetcher {
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         apply(collector.policy)
-        if let range = collector.deliveredRange {
-            lock.lock()
-            lastSegment[collector.request.format.itag] = range
-            lock.unlock()
-        }
+        recordDeliveredRange(for: collector)
         if case .failure(let error) = result, !collector.isDone {
             completion(.failure(error))
             return
@@ -267,6 +263,15 @@ extension SABRFetcher {
             "sabr \(collector.label) -> \(data.count)B of \(collector.received)B in \(elapsed)ms"
         )
         completion(.success(data))
+    }
+
+    private func recordDeliveredRange(for collector: SABRSegmentCollector) {
+        guard let range = collector.deliveredRange else {
+            return
+        }
+        lock.lock()
+        lastSegment[collector.request.format.itag] = range
+        lock.unlock()
     }
 
     private func retryOrFailMissingMedia(
