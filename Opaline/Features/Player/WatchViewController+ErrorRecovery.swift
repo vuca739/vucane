@@ -49,7 +49,7 @@ extension WatchViewController {
         comment: String,
         sourceName: String
     ) -> Bool {
-        if statusCode == 403 {
+        if statusCode == 403 || statusCode == 503 {
             return true
         }
         let isSABR = sourceName.lowercased().contains("sabr")
