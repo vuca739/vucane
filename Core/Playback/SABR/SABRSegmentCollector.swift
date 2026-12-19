@@ -89,10 +89,17 @@ final class SABRSegmentCollector {
 
     func append(_ chunk: Data) {
         received += chunk.count
-        reader.append(chunk)
-        for part in reader.readParts() where !isDone {
-            handle(part)
-        }
+        reader.append(
+            chunk,
+            onPart: { [weak self] part in
+                guard let self, !self.isDone else { return }
+                self.handle(part)
+            },
+            onMedia: { [weak self] id, bytes in
+                guard let self, !self.isDone else { return }
+                self.collect(id: id, bytes: bytes)
+            }
+        )
     }
 
     private func handle(_ part: UMPPart) {
@@ -100,8 +107,6 @@ final class SABRSegmentCollector {
         switch UMPPartType(rawValue: part.type) {
         case .mediaHeader:
             noteHeader(part.payload)
-        case .media:
-            collect(part.payload)
         case .mediaEnd:
             finishIfWanted(part.payload)
         case .nextRequestPolicy:
@@ -229,13 +234,14 @@ final class SABRSegmentCollector {
         )
     }
 
-    /// A `MEDIA` payload leads with the varint id of the header it belongs to.
-    private func collect(_ payload: Data) {
-        guard let (id, offset) = Protobuf.readVarint(payload, 0),
-              Int(id) == wantedHeaderId, offset < payload.count else {
+    /// The reader has consumed the media-header id; retain only the media
+    /// bytes, directly from the network chunk.
+    private func collect(id: UInt64, bytes: Data) {
+        guard let wantedHeaderId, wantedHeaderId >= 0,
+              id == UInt64(wantedHeaderId), !bytes.isEmpty else {
             return
         }
-        chunks.append(payload.suffix(from: payload.startIndex + offset))
+        chunks.append(bytes)
     }
 
     private func finishIfWanted(_ payload: Data) {
