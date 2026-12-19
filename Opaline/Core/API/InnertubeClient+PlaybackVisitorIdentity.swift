@@ -106,7 +106,7 @@ extension InnertubeClient {
         for request: PlaybackRequestContext,
         completion: @escaping (String?) -> Void
     ) {
-        VisitorIdentityProvider.shared.fetchVisitorData(for: request.client) {
+        VisitorIdentityProvider.shared.fetchVisitorData(\n            for: request.client,\n            authorization: request.token.isEmpty ? nil : request.token\n        ) {
             [weak self] visitorData in
             guard let self, request.cancellationToken?.isCancelled != true else {
                 return
@@ -164,7 +164,8 @@ extension InnertubeClient {
             if case .success(let info) = result {
                 VisitorIdentityProvider.shared.updateVisitorData(
                     info.visitorData,
-                    for: request.client
+                    for: request.client,
+                    authorization: request.token.isEmpty ? nil : request.token
                 )
             }
             completion(result)

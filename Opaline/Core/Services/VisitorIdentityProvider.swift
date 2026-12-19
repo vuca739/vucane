@@ -1,7 +1,6 @@
 import Foundation
 
-/// Per-client Innertube visitor identities. Morphe keeps a separate 30-day
-/// identity for each client profile and uses /guide for TV clients.
+/// Per-client Innertube visitor identities, persisted for Morphe's 30-day TTL.
 final class VisitorIdentityProvider {
     private struct CacheEntry: Codable {
         let visitorData: String
@@ -15,43 +14,40 @@ final class VisitorIdentityProvider {
 
     private static let storageKey = "Opaline.innertube.visitorIdentityCache"
     private static let cacheLifetime: TimeInterval = 30 * 24 * 60 * 60
+    private static let failureCooldown: TimeInterval = 60
 
     static let shared = VisitorIdentityProvider()
 
     private let lock = NSLock()
     private var cache: [String: CacheEntry]
     private var inFlight: [String: InFlightRequest] = [:]
+    private var retryAfter: [String: Date] = [:]
 
     private init() {
         cache = Self.loadCache()
     }
 
-    private static func loadCache() -> [String: CacheEntry] {
-        guard
-            let data = UserDefaults.standard.data(forKey: storageKey),
-            let decoded = try? JSONDecoder().decode(
-                [String: CacheEntry].self,
-                from: data
-            )
-        else {
-            return [:]
-        }
-        return decoded
-    }
-
     func fetchVisitorData(
         for client: PlaybackClient,
+        authorization: String?,
         completion: @escaping (String?) -> Void
     ) {
-        let key = client.visitorIdentityKey
+        let key = cacheKey(for: client, authorization: authorization)
         if let cached = cachedVisitorData(for: key) {
             completion(cached)
+            return
+        }
+        guard !isCoolingDown(key) else {
+            completion(nil)
             return
         }
         guard let requestID = beginFetch(for: key, completion: completion) else {
             return
         }
-        guard let request = makeRequest(for: client) else {
+        guard let request = makeRequest(
+            for: client,
+            authorization: authorization
+        ) else {
             finishFetch(for: key, requestID: requestID, value: nil)
             return
         }
@@ -67,20 +63,28 @@ final class VisitorIdentityProvider {
         }
     }
 
-    func updateVisitorData(_ value: String?, for client: PlaybackClient) {
+    func updateVisitorData(
+        _ value: String?,
+        for client: PlaybackClient,
+        authorization: String?
+    ) {
         guard let value, !value.isEmpty else {
             return
         }
-        store(value, for: client.visitorIdentityKey)
+        store(value, for: cacheKey(for: client, authorization: authorization))
     }
 
-    func discardVisitorData(for client: PlaybackClient) {
-        discard(for: client.visitorIdentityKey)
+    func discardVisitorData(
+        for client: PlaybackClient,
+        authorization: String?
+    ) {
+        discard(cacheKey(for: client, authorization: authorization))
     }
 
     func discardAllVisitorData() {
         lock.lock()
         cache.removeAll()
+        retryAfter.removeAll()
         let callbacks = inFlight.values.flatMap(\.completions)
         inFlight.removeAll()
         persistCacheLocked()
@@ -88,7 +92,33 @@ final class VisitorIdentityProvider {
         callbacks.forEach { $0(nil) }
     }
 
-    private func cachedVisitorData(for key: String) -> String? {
+    private static func loadCache() -> [String: CacheEntry] {
+        guard
+            let data = UserDefaults.standard.data(forKey: storageKey),
+            let decoded = try? JSONDecoder().decode(
+                [String: CacheEntry].self,
+                from: data
+            )
+        else {
+            return [:]
+        }
+        return decoded
+    }
+}
+
+private extension VisitorIdentityProvider {
+    func cacheKey(
+        for client: PlaybackClient,
+        authorization: String?
+    ) -> String {
+        let isSignedIn = !(authorization ?? "").isEmpty
+        if client.authorization == .bearer && !isSignedIn {
+            return client.visitorIdentityKey + "_SIGNED_OUT"
+        }
+        return client.visitorIdentityKey
+    }
+
+    func cachedVisitorData(for key: String) -> String? {
         lock.lock()
         defer { lock.unlock() }
         guard let entry = cache[key] else {
@@ -102,7 +132,20 @@ final class VisitorIdentityProvider {
         return entry.visitorData
     }
 
-    private func beginFetch(
+    func isCoolingDown(_ key: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let date = retryAfter[key] else {
+            return false
+        }
+        if date <= Date() {
+            retryAfter.removeValue(forKey: key)
+            return false
+        }
+        return true
+    }
+
+    func beginFetch(
         for key: String,
         completion: @escaping (String?) -> Void
     ) -> UUID? {
@@ -122,7 +165,7 @@ final class VisitorIdentityProvider {
         return requestID
     }
 
-    private func finishFetch(
+    func finishFetch(
         for key: String,
         requestID: UUID,
         value: String?
@@ -135,30 +178,47 @@ final class VisitorIdentityProvider {
         inFlight.removeValue(forKey: key)
         if let value, !value.isEmpty {
             cache[key] = CacheEntry(visitorData: value, fetchedAt: Date())
+            retryAfter.removeValue(forKey: key)
             persistCacheLocked()
+        } else {
+            retryAfter[key] = Date().addingTimeInterval(Self.failureCooldown)
         }
         let callbacks = current.completions
         lock.unlock()
         callbacks.forEach { $0(value) }
     }
 
-    private func store(_ value: String, for key: String) {
+    func store(_ value: String, for key: String) {
         lock.lock()
         cache[key] = CacheEntry(visitorData: value, fetchedAt: Date())
+        retryAfter.removeValue(forKey: key)
         persistCacheLocked()
         lock.unlock()
     }
 
-    private func discard(for key: String) {
+    func discard(_ key: String) {
         lock.lock()
         cache.removeValue(forKey: key)
+        retryAfter.removeValue(forKey: key)
         let callbacks = inFlight.removeValue(forKey: key)?.completions ?? []
         persistCacheLocked()
         lock.unlock()
         callbacks.forEach { $0(nil) }
     }
 
-    private func makeRequest(for client: PlaybackClient) -> HTTPRequest? {
+    func persistCacheLocked() {
+        guard let data = try? JSONEncoder().encode(cache) else {
+            return
+        }
+        UserDefaults.standard.set(data, forKey: Self.storageKey)
+    }
+}
+
+private extension VisitorIdentityProvider {
+    func makeRequest(
+        for client: PlaybackClient,
+        authorization: String?
+    ) -> HTTPRequest? {
         guard let url = visitorIdentityURL(for: client),
               let body = visitorIdentityBody(for: client) else {
             return nil
@@ -166,7 +226,10 @@ final class VisitorIdentityProvider {
         return HTTPRequest(
             method: .post,
             url: url,
-            headers: visitorIdentityHeaders(for: client),
+            headers: visitorIdentityHeaders(
+                for: client,
+                authorization: authorization
+            ),
             body: body,
             timeout: 5,
             sendsCookies: false,
@@ -174,14 +237,15 @@ final class VisitorIdentityProvider {
         )
     }
 
-    private func visitorIdentityURL(for client: PlaybackClient) -> URL? {
+    func visitorIdentityURL(for client: PlaybackClient) -> URL? {
+        // TVHTML5 does not support /visitor_id; Morphe uses /guide instead.
         let endpoint = client.name == "TVHTML5" ? "guide" : "visitor_id"
         let urlString = "\(AppURLs.YouTube.innertube)/\(endpoint)"
             + "?prettyPrint=false&fields=responseContext.visitorData"
         return URL(string: urlString)
     }
 
-    private func visitorIdentityBody(for client: PlaybackClient) -> Data? {
+    func visitorIdentityBody(for client: PlaybackClient) -> Data? {
         var clientContext: [String: Any] = [
             "clientName": client.name,
             "clientVersion": client.version,
@@ -203,19 +267,24 @@ final class VisitorIdentityProvider {
         return try? JSONSerialization.data(withJSONObject: bodyObject)
     }
 
-    private func visitorIdentityHeaders(
-        for client: PlaybackClient
+    func visitorIdentityHeaders(
+        for client: PlaybackClient,
+        authorization: String?
     ) -> [String: String] {
-        [
+        var headers = [
             HTTPHeader.acceptLanguage: "en-GB, en;q=0.9",
             HTTPHeader.contentType: HTTPHeaderValue.contentTypeJSON,
             HTTPHeader.userAgent: client.userAgent,
             HTTPHeader.xYoutubeClientName: client.headerName,
             HTTPHeader.xYoutubeClientVersion: client.version
         ]
+        if let authorization, !authorization.isEmpty {
+            headers[HTTPHeader.authorization] = "Bearer \(authorization)"
+        }
+        return headers
     }
 
-    private func parseVisitorData(
+    func parseVisitorData(
         _ result: Result<HTTPResponse, Error>
     ) -> String? {
         switch result {
@@ -244,13 +313,4 @@ final class VisitorIdentityProvider {
             return value
         }
     }
-
-    private func persistCacheLocked() {
-        guard let data = try? JSONEncoder().encode(cache) else {
-            return
-        }
-        UserDefaults.standard.set(data, forKey: Self.storageKey)
-    }
-
-
 }

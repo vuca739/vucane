@@ -283,10 +283,9 @@ private extension InnertubeClient {
     }
 }
 
-
 private extension DirectPlaybackInfo {
     func fillingVisitorData(_ fallback: String?) -> DirectPlaybackInfo {
-        guard visitorData == nil, let fallback = fallback else {
+        guard visitorData == nil, let fallback else {
             return self
         }
         var copy = self
