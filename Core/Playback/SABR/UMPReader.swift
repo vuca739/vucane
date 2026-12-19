@@ -87,7 +87,8 @@ final class UMPReader {
               type == UMPPartType.sabrError.rawValue,
               let (size, afterSize) = readVarint(data, afterType),
               size >= 0,
-              afterSize + size <= data.count else {
+              afterSize <= data.count,
+              size <= data.count - afterSize else {
             return false
         }
         return true

@@ -35,7 +35,7 @@ final class SABRSegmentCollector {
     /// Token supplied by UMP part 46 for the next /player request.
     private(set) var reloadPlaybackToken: String?
     /// Server-directed seek target from UMP part 45, normalized to milliseconds.
-    private(set) var seekTimeMs: Int?
+    private(set) var seekSource: Int?
     /// What was collected, for the next request to acknowledge.
     private(set) var deliveredRange: SABRBufferedRange?
     /// Every part type the response carried, in order — the only way to see
@@ -146,20 +146,15 @@ final class SABRSegmentCollector {
         }
     }
 
-    /// SabrSeek.mediaTime / timescale -> milliseconds.
+    /// Morphe confirms SabrSeek field 3 is seekSource. Sources 10 and 11
+    /// describe the server's playback/segment start, not a new timestamp.
+    /// This is metadata: do not stop collecting or issue another segment request.
     private func noteSeek(_ payload: Data) {
-        let fields = Protobuf.parse(payload)
-        guard let mediaTime = fields.number(1),
-              let timescale = fields.number(2),
-              mediaTime >= 0, timescale > 0 else {
-            return
+        let source = Protobuf.parse(payload).number(3)
+        seekSource = source
+        if source == 10 || source == 11 {
+            AppLog.hls("sabr ignored server playback-start seek (source \(source!))")
         }
-        let milliseconds = Double(mediaTime) * 1_000 / Double(timescale)
-        guard milliseconds.isFinite, milliseconds < Double(Int.max) else {
-            return
-        }
-        seekTimeMs = Int(milliseconds.rounded())
-        isDone = true
     }
 
     /// ReloadPlayerResponse(1) -> ReloadPlaybackContext(1)
