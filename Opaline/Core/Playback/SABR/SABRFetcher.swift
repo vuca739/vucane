@@ -236,7 +236,6 @@ extension SABRFetcher {
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         apply(collector.policy)
-        recordDeliveredRange(for: collector)
         if case .failure(let error) = result, !collector.isDone {
             completion(.failure(error))
             return
@@ -258,6 +257,10 @@ extension SABRFetcher {
             )
             return
         }
+        // Only acknowledge a range after the requested media bytes arrived.
+        // A MEDIA_HEADER without MEDIA is not delivered data; carrying it into
+        // the next request can make SABR believe the client already holds bytes.
+        recordDeliveredRange(for: collector)
         let elapsed = Int(Date().timeIntervalSince(context.started) * 1_000)
         AppLog.hls(
             "sabr \(collector.label) -> \(data.count)B of \(collector.received)B in \(elapsed)ms"
