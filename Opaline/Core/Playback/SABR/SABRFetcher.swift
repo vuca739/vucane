@@ -18,8 +18,6 @@ struct SABRSegmentRequest {
     var isInit: Bool { initRange != nil }
 }
 
-
-
 /// Fetches SABR media one segment at a time.
 ///
 /// Each player segment request becomes one `VideoPlaybackAbrRequest`.
@@ -225,4 +223,3 @@ final class SABRFetcher {
         )
     }
 }
-
