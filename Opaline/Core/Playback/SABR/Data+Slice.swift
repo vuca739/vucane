@@ -11,8 +11,34 @@ extension Data {
             return nil
         }
         let base = startIndex + offset
-        // A slice shares storage instead of copying — a 3MB segment copied per
-        // request is both a memory spike and a chunk of the CPU.
         return self[base..<(base + length)]
+    }
+
+    func byte(at offset: Int) -> UInt8? {
+        guard offset >= 0, offset < count else {
+            return nil
+        }
+        return self[startIndex + offset]
+    }
+
+    func readBigUInt32(at offset: Int) -> UInt32? {
+        guard let bytes = slice(from: offset, length: 4) else {
+            return nil
+        }
+        return bytes.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+    }
+
+    func readBigUInt64(at offset: Int) -> UInt64? {
+        guard let bytes = slice(from: offset, length: 8) else {
+            return nil
+        }
+        return bytes.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+    }
+
+    func readFourCC(at offset: Int) -> String? {
+        guard let bytes = slice(from: offset, length: 4) else {
+            return nil
+        }
+        return String(bytes: bytes, encoding: .ascii)
     }
 }
