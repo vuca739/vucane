@@ -105,7 +105,7 @@ enum Protobuf {
             return nil
         }
         let start = data.startIndex + offset
-        return (data.subdata(in: start..<(start + count)), offset + count)
+        return (data[start..<(start + count)], offset + count)
     }
 
     static func readVarint(_ data: Data, _ offset: Int) -> (UInt64, Int)? {

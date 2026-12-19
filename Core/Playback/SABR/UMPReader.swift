@@ -117,7 +117,7 @@ final class UMPReader {
         while true {
             guard let (type, afterType) = Self.readVarint(buffer, offset),
                   let (size, afterSize) = Self.readVarint(buffer, afterType),
-                  size >= 0, afterSize + size <= buffer.count
+                  size >= 0, afterSize <= buffer.count, size <= buffer.count - afterSize
             else {
                 break
             }
@@ -125,7 +125,7 @@ final class UMPReader {
             // not always indexed from zero once bytes have been dropped off
             // the front — so every subrange is built off startIndex.
             let base = buffer.startIndex + afterSize
-            parts.append(UMPPart(type: type, payload: buffer.subdata(in: base..<(base + size))))
+            parts.append(UMPPart(type: type, payload: buffer[base..<(base + size)]))
             offset = afterSize + size
         }
         if offset > 0 {
