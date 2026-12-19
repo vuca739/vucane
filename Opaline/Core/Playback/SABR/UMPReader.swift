@@ -32,6 +32,8 @@ enum UMPPartType: Int {
     case requestIdentifier = 52
     case requestCancellationPolicy = 53
     case sabrContextUpdate = 57
+    /// Server policy controlling which SABR contexts are sent back.
+    case sabrContextSendingPolicy = 59
     case streamProtectionStatus = 58
     case endOfTrack = 62
 }
