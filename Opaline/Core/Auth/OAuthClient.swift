@@ -1,4 +1,5 @@
 import Foundation
+import GoogleSignIn
 
 final class OAuthClient {
     struct DeviceCodeResponse {
@@ -44,6 +45,26 @@ final class OAuthClient {
     private init(transport: HTTPTransport = URLSessionTransport()) {
         self.transport = transport
         tokens = loadFromKeychain()
+    }
+
+    /// Stores credentials issued by the native Google Sign-In SDK. The SDK
+    /// keeps its own refresh state in Keychain; OAuthClient mirrors the
+    /// current access token for the existing YouTube transport layer.
+    func saveGoogleSignIn(_ user: GIDGoogleUser) {
+        let expiry = user.accessToken.expirationDate
+            ?? Date().addingTimeInterval(3600)
+        let value = OAuthTokens(
+            accessToken: user.accessToken.tokenString,
+            refreshToken: user.refreshToken.tokenString,
+            expiryDate: expiry,
+            clientId: "693116293901-rb379ujc7k818n4c4fqae4jkqtame205.apps.googleusercontent.com",
+            clientSecret: "",
+            usesGoogleSignIn: true
+        )
+        tokens = value
+        isAnonymous = false
+        saveToKeychain(value)
+        AppLog.auth("native Google sign-in token saved")
     }
 }
 
@@ -197,6 +218,23 @@ extension OAuthClient {
         tokens: OAuthTokens,
         completion: @escaping (Result<String, Error>) -> Void
     ) {
+        if tokens.usesGoogleSignIn == true {
+            GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] user, error in
+                guard let self, let user, error == nil else {
+                    completion(.failure(error ?? APIError.unauthorized))
+                    return
+                }
+                user.refreshTokensIfNeeded { refreshedUser, refreshError in
+                    guard let refreshedUser, refreshError == nil else {
+                        completion(.failure(refreshError ?? APIError.unauthorized))
+                        return
+                    }
+                    self.saveGoogleSignIn(refreshedUser)
+                    completion(.success(refreshedUser.accessToken.tokenString))
+                }
+            }
+            return
+        }
         let body: [String: Any] = [
             "client_id": tokens.clientId,
             "client_secret": tokens.clientSecret,
