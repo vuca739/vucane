@@ -125,7 +125,8 @@ final class SABRSegmentCollector {
             streamProtectionMaxRetries = min(max(fields.number(2) ?? 1, 0), 5)
             if status >= 2 {
                 AppLog.hls(
-                    "sabr stream protection status: \(status), max retries: \(streamProtectionMaxRetries)"
+                    "sabr stream protection status: \(status), " +
+                    "max retries: \(streamProtectionMaxRetries)"
                 )
             }
         case .sabrError:
