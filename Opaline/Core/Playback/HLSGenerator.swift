@@ -175,10 +175,10 @@ enum HLSGenerator {
         data: Data,
         at offset: Int
     ) -> UInt16 {
-        guard offset >= 0, offset + 2 <= data.count else {
+        guard let high = data.byte(at: offset),
+              let low = data.byte(at: offset + 1) else {
             return 0
         }
-        return UInt16(data.byte(at: offset)) << 8
-            | UInt16(data.byte(at: offset + 1))
+        return UInt16(high) << 8 | UInt16(low)
     }
 }
