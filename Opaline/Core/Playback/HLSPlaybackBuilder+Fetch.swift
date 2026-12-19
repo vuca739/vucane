@@ -100,6 +100,19 @@ extension HLSPlaybackBuilder {
             if code != 206, code != 200 {
                 logRangeFailure(code: code, request: request, http: http, data: data)
             }
+
+            // Morphe detects UMP part 44 before the native player sees a
+            // successful HTTP response. YouTube can return the SABR error
+            // envelope with HTTP 200; treating those bytes as an MP4 SIDX
+            // produces a misleading parse failure instead of a source failure.
+            if let data, UMPReader.isSABRErrorResponse(data) {
+                AppLog.hls(
+                    "range fetch received UMP SABR error (HTTP \(code)); "
+                        + "rejecting this plain-stream source"
+                )
+                completion(nil)
+                return
+            }
             completion(data)
         }
         task.resume()
