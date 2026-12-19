@@ -4,6 +4,7 @@ import Foundation
 struct SABRFinishContext {
     let started: Date
     let protectionRetryCount: Int
+    let redirectCount: Int
 }
 
 extension SABRFetcher {
@@ -22,6 +23,24 @@ extension SABRFetcher {
         if case .success(let response) = result,
            response.status != 200, !collector.isDone {
             completion(.failure(refusal(response, label: collector.label)))
+            return
+        }
+        if let redirect = collector.redirectURL {
+            guard context.redirectCount < 5 else {
+                completion(.failure(SABRError.server("too many SABR redirects")))
+                return
+            }
+            lock.lock()
+            redirectedURL = redirect
+            // A redirect changes the media endpoint, not the playback session.
+            lock.unlock()
+            AppLog.hls("sabr redirect: following googlevideo endpoint")
+            fetch(
+                collector.request,
+                protectionRetryCount: context.protectionRetryCount,
+                redirectCount: context.redirectCount + 1,
+                completion: completion
+            )
             return
         }
         if let failure = collector.failure {
