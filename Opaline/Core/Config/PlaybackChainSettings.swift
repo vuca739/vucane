@@ -9,6 +9,9 @@ enum PlaybackChainSettings {
     /// Keep the known-good visionOS path first. TV SABR remains a fallback:
     /// putting it first caused ordinary videos to enter the failing TV stream.
     static let defaultOrder = [
+        "visionos.range", "visionos.sabr", "tv.sabr", "tv.sabr.wiiu", "progressive"
+    ]
+    private static let previousDefaultOrder = [
         "visionos.range", "visionos.sabr", "tv.sabr", "progressive"
     ]
     private static let previousTVFirstDefault = [
@@ -27,7 +30,7 @@ enum PlaybackChainSettings {
             }
             // Migrate only the exact former default. Preserve an order the
             // user deliberately customized.
-            if stored == previousTVFirstDefault {
+            if stored == previousDefaultOrder || stored == previousTVFirstDefault {
                 return defaultOrder
             }
             // A step added by a later version is unknown to the stored order;
@@ -48,7 +51,14 @@ enum PlaybackChainSettings {
             guard let stored else {
                 return Set(defaultEnabled)
             }
-            return Set(stored)
+            if stored == previousDefaultOrder || stored == previousTVFirstDefault {
+                return Set(defaultEnabled)
+            }
+            var result = Set(stored)
+            if result.contains("tv.sabr") {
+                result.insert("tv.sabr.wiiu")
+            }
+            return result
         }
         set {
             UserDefaults.standard.set(
