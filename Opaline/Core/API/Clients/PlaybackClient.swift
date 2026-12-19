@@ -64,9 +64,9 @@ protocol PlaybackClient {
     /// visionOS lists the same 22 tracks as ios and plays them anonymously
     /// (2026-08-18), so a dub no longer needs an account.
     var listsAudioTracks: Bool { get }
-    /// What this client's session token binds to when the stream server makes
-    /// it prove itself; `nil` for clients served without one.
-    var attestationBinding: String? { get }
+    /// The content binding for this client's GVS proof-of-origin token.
+    /// Most current GVS tokens are video-bound; clients without one return nil.
+    func poTokenBinding(videoId: String) -> String?
 
     /// The client's identity inside `streamerContext` — the server sizes and
     /// signs what it serves from this.
@@ -93,7 +93,7 @@ protocol PlaybackClient {
 extension PlaybackClient {
     var needsSignatureSolver: Bool { false }
     var listsAudioTracks: Bool { false }
-    var attestationBinding: String? { nil }
+    func poTokenBinding(videoId: String) -> String? { nil }
 
     func decoratePlayerBody(_ body: inout [String: Any]) {}
 
