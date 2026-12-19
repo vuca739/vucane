@@ -155,7 +155,7 @@ final class SABRSegmentCollector {
             return
         }
         let milliseconds = Double(mediaTime) * 1_000 / Double(timescale)
-        guard milliseconds.isFinite, milliseconds <= Double(Int.max) else {
+        guard milliseconds.isFinite, milliseconds < Double(Int.max) else {
             return
         }
         seekTimeMs = Int(milliseconds.rounded())
