@@ -18,11 +18,7 @@ struct SABRSegmentRequest {
     var isInit: Bool { initRange != nil }
 }
 
-/// Carries timing and retry state while a SABR segment is being completed.
-private struct SABRFinishContext {
-    let started: Date
-    let protectionRetryCount: Int
-}
+
 
 /// Fetches SABR media one segment at a time.
 ///
@@ -49,11 +45,11 @@ final class SABRFetcher {
 
     /// Guards everything below; requests run concurrently, one per segment,
     /// and audio and video are routinely in flight together.
-    private let lock = NSLock()
-    private var lastSegment: [Int: SABRBufferedRange] = [:]
+    let lock = NSLock()
+    var lastSegment: [Int: SABRBufferedRange] = [:]
     private var lastRequestedMs: [Int: Int] = [:]
     private var playbackCookie: Data?
-    private let contextStore = SABRContextStore()
+    let contextStore = SABRContextStore()
     private var backoffUntil = Date.distantPast
     private var requestNumber = 0
     private var stopped = false
@@ -85,7 +81,7 @@ final class SABRFetcher {
         fetch(request, protectionRetryCount: 0, completion: completion)
     }
 
-    private func fetch(
+    func fetch(
         _ request: SABRSegmentRequest,
         protectionRetryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
@@ -147,7 +143,7 @@ final class SABRFetcher {
     /// A refusal never reaches the SABR protocol: googlevideo rejected the URL
     /// itself. Not logged with the URL — that carries the po token — but its
     /// answer names what it disliked and is worth having.
-    private func refusal(_ response: HTTPResponse, label: String) -> Error {
+    func refusal(_ response: HTTPResponse, label: String) -> Error {
         let reason = String(data: response.data.prefix(200), encoding: .utf8) ?? ""
         AppLog.hls(
             "sabr \(label): HTTP \(response.status)"
@@ -163,7 +159,7 @@ final class SABRFetcher {
         collector.append(chunk)
     }
 
-    private func apply(_ policy: SABRPolicy?) {
+    func apply(_ policy: SABRPolicy?) {
         guard let policy else {
             return
         }
@@ -230,73 +226,3 @@ final class SABRFetcher {
     }
 }
 
-extension SABRFetcher {
-    private func finish(
-        _ result: Result<HTTPResponse, Error>,
-        collector: SABRSegmentCollector,
-        context: SABRFinishContext,
-        completion: @escaping (Result<Data, Error>) -> Void
-    ) {
-        apply(collector.policy)
-        contextStore.apply(collector.contextParts)
-        if case .failure(let error) = result, !collector.isDone {
-            completion(.failure(error))
-            return
-        }
-        if case .success(let response) = result,
-           response.status != 200, !collector.isDone {
-            completion(.failure(refusal(response, label: collector.label)))
-            return
-        }
-        if let failure = collector.failure {
-            completion(.failure(failure))
-            return
-        }
-        guard let data = collector.segment else {
-            retryOrFailMissingMedia(
-                collector,
-                retryCount: context.protectionRetryCount,
-                completion: completion
-            )
-            return
-        }
-        recordDeliveredRange(for: collector)
-        let elapsed = Int(Date().timeIntervalSince(context.started) * 1_000)
-        AppLog.hls(
-            "sabr \(collector.label) -> \(data.count)B of \(collector.received)B in \(elapsed)ms"
-        )
-        completion(.success(data))
-    }
-
-    private func recordDeliveredRange(for collector: SABRSegmentCollector) {
-        guard let range = collector.deliveredRange else {
-            return
-        }
-        lock.lock()
-        lastSegment[collector.request.format.itag] = range
-        lock.unlock()
-    }
-
-    private func retryOrFailMissingMedia(
-        _ collector: SABRSegmentCollector,
-        retryCount: Int,
-        completion: @escaping (Result<Data, Error>) -> Void
-    ) {
-        AppLog.hls("sabr \(collector.noMediaLine)")
-        guard collector.streamProtectionStatus == 2, retryCount == 0 else {
-            completion(.failure(SABRError.stalled))
-            return
-        }
-        let delayMs = max(collector.policy?.backoffMs ?? 0, 1_000)
-        AppLog.hls("sabr protection pending; retrying once in \(delayMs)ms")
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(
-            deadline: .now() + Double(delayMs) / 1_000
-        ) { [weak self] in
-            self?.fetch(
-                collector.request,
-                protectionRetryCount: 1,
-                completion: completion
-            )
-        }
-    }
-}
