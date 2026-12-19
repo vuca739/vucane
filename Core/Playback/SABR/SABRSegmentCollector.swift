@@ -96,7 +96,8 @@ final class SABRSegmentCollector {
                 self.handle(part)
             },
             onMediaPart: { [weak self] in
-                self?.seenTypes.append(UMPPartType.media.rawValue)
+                guard let self, !self.isDone else { return }
+                self.seenTypes.append(UMPPartType.media.rawValue)
             },
             onMedia: { [weak self] id, bytes in
                 guard let self, !self.isDone else { return }
