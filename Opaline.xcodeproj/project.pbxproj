@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		49E0100B00000000000000EB /* OpalineOpenIn.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 49E0100100000000000000E1 /* OpalineOpenIn.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		49E0100F00000000000000EF /* YouTubeLinkParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49E0100E00000000000000EE /* YouTubeLinkParser.swift */; };
+		B10000000000000000000001 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000003 /* GoogleSignIn */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -77,10 +78,6 @@
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
-
-/* Begin PBXBuildFile section */
-		B10000000000000000000001 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000003 /* GoogleSignIn */; };
-/* End PBXBuildFile section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		4940A71C2F6AD27900E6C599 /* Frameworks */ = {
