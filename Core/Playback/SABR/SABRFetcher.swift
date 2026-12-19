@@ -73,6 +73,11 @@ final class SABRFetcher {
         let completion: (Result<Data, Error>) -> Void
     }
     private var inFlight: [UUID: InFlightRequest] = [:]
+    private struct DelayedFetch {
+        let work: DispatchWorkItem
+        let completion: (Result<Data, Error>) -> Void
+    }
+    private var delayedFetches: [UUID: DelayedFetch] = [:]
 
     init(
         transport: HTTPTransport,
@@ -107,6 +112,8 @@ final class SABRFetcher {
         stopped = true
         let pending = Array(inFlight.values)
         inFlight.removeAll()
+        let delayed = Array(delayedFetches.values)
+        delayedFetches.removeAll()
         let reloadCompletions = (activeReload?.completions ?? [])
             + queuedReloads.flatMap(\.completions)
         activeReload = nil
@@ -118,6 +125,10 @@ final class SABRFetcher {
         for request in pending {
             request.cancellation.cancel()
             request.completion(.failure(SABRError.stalled))
+        }
+        for fetch in delayed {
+            fetch.work.cancel()
+            fetch.completion(.failure(SABRError.stalled))
         }
         reloadCompletions.forEach { $0(.failure(SABRError.stalled)) }
     }
@@ -236,18 +247,29 @@ final class SABRFetcher {
             return
         }
         guard wait <= 0 else {
-            // The server asked for a pause; honouring it is cheaper than being
-            // told again.
+            // Keep delayed work cancellable too: retiring a session must not
+            // leave a local-server request waiting behind a long backoff.
+            let id = UUID()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.takeDelayedFetch(id) else { return }
+                self.fetch(
+                    request,
+                    protectionRetryCount: protectionRetryCount,
+                    redirectCount: redirectCount,
+                    reloadRetryCount: reloadRetryCount,
+                    completion: completion
+                )
+            }
+            lock.lock()
+            guard !stopped else {
+                lock.unlock()
+                completion(.failure(SABRError.stalled))
+                return
+            }
+            delayedFetches[id] = DelayedFetch(work: work, completion: completion)
+            lock.unlock()
             DispatchQueue.global(qos: .userInitiated)
-                .asyncAfter(deadline: .now() + wait) { [weak self] in
-                    self?.fetch(
-                        request,
-                        protectionRetryCount: protectionRetryCount,
-                        redirectCount: redirectCount,
-                        reloadRetryCount: reloadRetryCount,
-                        completion: completion
-                    )
-                }
+                .asyncAfter(deadline: .now() + wait, execute: work)
             return
         }
         send(
@@ -303,6 +325,12 @@ final class SABRFetcher {
                 completion: completion
             )
         }
+    }
+
+    private func takeDelayedFetch(_ id: UUID) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return delayedFetches.removeValue(forKey: id) != nil
     }
 
     private func takeInFlight(_ id: UUID) -> Bool {
