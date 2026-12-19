@@ -33,9 +33,14 @@ enum PlaybackChainSettings {
             if stored == previousDefaultOrder || stored == previousTVFirstDefault {
                 return defaultOrder
             }
-            // A step added by a later version is unknown to the stored order;
-            // append it rather than dropping it silently.
-            return stored + defaultOrder.filter { !stored.contains($0) }
+            // Keep a new TV variant directly behind TV SABR, without
+            // changing the user's relative order for existing sources.
+            var migrated = stored
+            if let tvIndex = migrated.firstIndex(of: "tv.sabr"),
+               !migrated.contains("tv.sabr.wiiu") {
+                migrated.insert("tv.sabr.wiiu", at: tvIndex + 1)
+            }
+            return migrated + defaultOrder.filter { !migrated.contains($0) }
         }
         set {
             UserDefaults.standard.set(
