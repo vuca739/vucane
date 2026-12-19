@@ -17,6 +17,7 @@ extension HLSPlaylistLoader {
         let response: URLResponse?
         let error: Error?
     }
+
     func loadRangeRequest(
         _ request: AVAssetResourceLoadingRequest,
         source: RangeSource
@@ -156,7 +157,7 @@ extension HLSPlaylistLoader {
     private func failHTTPRange(
         _ request: AVAssetResourceLoadingRequest,
         statusCode: Int,
-        range: (offset: Int64, end: Int64, length: Int64)
+        range: ByteRange
     ) {
         AppLog.hls(
             "media range failed: HTTP \(statusCode) "
@@ -171,7 +172,7 @@ extension HLSPlaylistLoader {
     private func requestedBytes(
         _ data: Data,
         statusCode: Int,
-        range: (offset: Int64, end: Int64, length: Int64)
+        range: ByteRange
     ) -> Data? {
         let length = Int(range.length)
         if statusCode == 206 {
