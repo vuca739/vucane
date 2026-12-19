@@ -1,6 +1,6 @@
 import Foundation
 
-private extension VisitorIdentityProvider {
+extension VisitorIdentityProvider {
     static func loadCache() -> [String: CacheEntry] {
         guard
             let data = UserDefaults.standard.data(forKey: storageKey),
