@@ -1,14 +1,18 @@
 import Foundation
 
 struct OAuthTokens: Codable {
+    // Keep the synthesized storage keys unchanged for existing Keychain tokens.
+    // These explicit values are intentionally identical to the property names.
+    // swiftlint:disable redundant_string_enum_value
     private enum CodingKeys: String, CodingKey {
-        case accessToken
-        case refreshToken
-        case expiryDate
-        case clientId
-        case clientSecret
-        case usesGoogleSignIn
+        case accessToken = "accessToken"
+        case refreshToken = "refreshToken"
+        case expiryDate = "expiryDate"
+        case clientId = "clientId"
+        case clientSecret = "clientSecret"
+        case usesGoogleSignIn = "usesGoogleSignIn"
     }
+    // swiftlint:enable redundant_string_enum_value
 
     var accessToken: String
     var refreshToken: String
