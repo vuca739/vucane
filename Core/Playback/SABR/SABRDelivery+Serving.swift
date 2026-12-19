@@ -134,7 +134,7 @@ extension SABRDelivery {
                 initRange: track.format.indexRangeEnd + 1
             )
         }
-        guard let index = Int(name), index < track.segments.count else {
+        guard let index = Int(name), index >= 0, index < track.segments.count else {
             return nil
         }
         return SABRSegmentRequest(
