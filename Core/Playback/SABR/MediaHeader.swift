@@ -41,10 +41,14 @@ struct MediaHeader {
     }
 
     private static func ms(_ ticks: Int?, _ timescale: Int) -> Int {
-        guard let ticks, timescale > 0 else {
+        guard let ticks, ticks >= 0, timescale > 0 else {
             return 0
         }
-        return ticks * 1_000 / timescale
+        let milliseconds = Double(ticks) * 1_000 / Double(timescale)
+        guard milliseconds.isFinite, milliseconds < Double(Int.max) else {
+            return 0
+        }
+        return Int(milliseconds)
     }
 }
 
