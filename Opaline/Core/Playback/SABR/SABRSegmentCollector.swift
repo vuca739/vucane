@@ -26,6 +26,8 @@ final class SABRSegmentCollector {
     private(set) var failure: Error?
     private(set) var policy: SABRPolicy?
     private(set) var streamProtectionStatus: Int?
+    /// Server-provided retry budget for pending stream attestation.
+    private(set) var streamProtectionMaxRetries = 1
     private(set) var redirectURL: URL?
     /// What was collected, for the next request to acknowledge.
     private(set) var deliveredRange: SABRBufferedRange?
@@ -110,10 +112,14 @@ final class SABRSegmentCollector {
         switch UMPPartType(rawValue: part.type) {
         case .streamProtectionStatus:
             // 1 = OK, 2 = attestation pending, 3 = attestation required.
-            let status = Protobuf.parse(part.payload).number(1) ?? 0
+            let fields = Protobuf.parse(part.payload)
+            let status = fields.number(1) ?? 0
             streamProtectionStatus = status
+            streamProtectionMaxRetries = min(max(fields.number(2) ?? 1, 0), 5)
             if status >= 2 {
-                AppLog.hls("sabr stream protection status: \(status)")
+                AppLog.hls(
+                    "sabr stream protection status: \(status), max retries: \(streamProtectionMaxRetries)"
+                )
             }
         case .sabrError:
             let fields = Protobuf.parse(part.payload)
