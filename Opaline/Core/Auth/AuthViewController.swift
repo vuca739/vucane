@@ -12,6 +12,8 @@ final class AuthViewController: UIViewController {
     let openButton = UIButton(type: .system)
     let copyButton = UIButton(type: .system)
     private let anonymousButton = UIButton(type: .system)
+    let googleButton = UIButton(type: .system)
+    let tvLoginButton = UIButton(type: .system)
     let spinner = UIActivityIndicatorView(style: .white)
     private let contentStack = UIStackView()
 
@@ -22,7 +24,8 @@ final class AuthViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .black
         setupUI()
-        startAuth()
+        statusLabel.text = "Sign in with your Google account"
+        spinner.stopAnimating()
     }
 
     private func setupUI() {
@@ -107,6 +110,8 @@ private extension AuthViewController {
         configureCopyButton()
         configureOpenButton()
         configureAnonymousButton()
+        configureGoogleButton()
+        configureTVLoginButton()
     }
 
     func configureOpenButton() {
@@ -146,6 +151,33 @@ private extension AuthViewController {
         )
     }
 
+    func configureGoogleButton() {
+        googleButton.setTitle("Continue with Google", for: .normal)
+        googleButton.titleLabel?.font = UIFont.boldSystemFont(ofSize: 17)
+        googleButton.backgroundColor = .white
+        googleButton.setTitleColor(UIColor(white: 0.12, alpha: 1), for: .normal)
+        googleButton.layer.cornerRadius = 10
+        googleButton.contentEdgeInsets = UIEdgeInsets(
+            top: 14, left: 24, bottom: 14, right: 24
+        )
+        googleButton.addTarget(
+            self,
+            action: #selector(signInWithGoogle),
+            for: .touchUpInside
+        )
+    }
+
+    func configureTVLoginButton() {
+        tvLoginButton.setTitle("Use TV code instead", for: .normal)
+        tvLoginButton.titleLabel?.font = UIFont.systemFont(ofSize: 14)
+        tvLoginButton.setTitleColor(UIColor(white: 0.62, alpha: 1), for: .normal)
+        tvLoginButton.addTarget(
+            self,
+            action: #selector(startTVLogin),
+            for: .touchUpInside
+        )
+    }
+
     func configureSpinner() {
         spinner.hidesWhenStopped = true
         spinner.startAnimating()
@@ -158,9 +190,13 @@ private extension AuthViewController {
         contentStack.alignment = .center
         contentStack.spacing = 16
         let arranged: [UIView] = [
-            codeLabel, copyButton, instructionLabel,
-            openButton, statusLabel, spinner
+            googleButton, tvLoginButton, codeLabel, copyButton,
+            instructionLabel, openButton, statusLabel, spinner
         ]
+        codeLabel.isHidden = true
+        copyButton.isHidden = true
+        instructionLabel.isHidden = true
+        openButton.isHidden = true
         arranged.forEach(contentStack.addArrangedSubview)
         contentStack.setCustomSpacing(8, after: codeLabel)
         contentStack.setCustomSpacing(28, after: instructionLabel)
@@ -203,6 +239,11 @@ private extension AuthViewController {
     }
 
     func layoutButtonsAndStatus() {
+        layoutContentStack()
+        layoutAnonymousButton()
+    }
+
+    func layoutContentStack() {
         let padding: CGFloat = 40
         NSLayoutConstraint.activate([
             contentStack.centerXAnchor.constraint(
@@ -223,6 +264,14 @@ private extension AuthViewController {
             instructionLabel.widthAnchor.constraint(
                 equalTo: contentStack.widthAnchor
             ),
+            googleButton.widthAnchor.constraint(
+                equalTo: contentStack.widthAnchor
+            )
+        ])
+    }
+
+    func layoutAnonymousButton() {
+        NSLayoutConstraint.activate([
             anonymousButton.centerXAnchor.constraint(
                 equalTo: view.centerXAnchor
             ),
