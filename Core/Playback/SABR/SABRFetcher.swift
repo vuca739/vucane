@@ -45,6 +45,7 @@ final class SABRFetcher {
     var redirectedURL: URL?
     var ustreamerConfig: Data
     var reloadHandler: ((String, @escaping (Result<(URL, Data), Error>) -> Void) -> Void)?
+    var expectedVideoId: String?
     let identity: SABRIdentity
 
     /// Guards everything below; requests run concurrently, one per segment,
@@ -204,7 +205,7 @@ final class SABRFetcher {
         reloadRetryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        let collector = SABRSegmentCollector(request: request)
+        let collector = SABRSegmentCollector(request: request, expectedVideoId: expectedVideoId)
         let started = Date()
         let requestState = httpRequest(for: request)
         transport.stream(requestState.request, cancellationToken: nil) { [weak self] chunk in

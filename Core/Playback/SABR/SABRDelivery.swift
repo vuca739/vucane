@@ -41,6 +41,7 @@ final class SABRDelivery: StreamDelivery {
     private let nonce = PlaybackNonce.make()
     /// Re-fetches /player with the token sent in UMP part 46.
     var reloadPlayback: ((String, @escaping (Result<DirectPlaybackInfo, Error>) -> Void) -> Void)?
+    var videoId: String?
 
     /// What the server routes to right now.
     ///
@@ -211,6 +212,7 @@ final class SABRDelivery: StreamDelivery {
                 }
             }
         }
+        fetcher.expectedVideoId = videoId
         self.fetcher = fetcher
         fetchInits(with: fetcher, for: request) { [weak self] result in
             switch result {

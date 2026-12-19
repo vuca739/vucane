@@ -7,6 +7,7 @@ import Foundation
 /// 12 duration_ms, 13 a `FormatId`, 15 a `TimeRange` of start, duration and
 /// timescale.
 struct MediaHeader {
+    let videoId: String?
     let itag: Int
     /// What the server says it is serving — the only way to tell a dubbed
     /// track from the original, since both carry the same itag.
@@ -23,6 +24,7 @@ struct MediaHeader {
         guard let itag = fields.number(3) else {
             return nil
         }
+        videoId = fields.string(2)
         self.itag = itag
         let formatId = fields.data(13).map(Protobuf.parse)
         xtags = fields.string(5)

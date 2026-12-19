@@ -17,6 +17,7 @@ struct SABRPolicy {
 /// mean one segment rather than "some of the stream, from around here".
 final class SABRSegmentCollector {
     let request: SABRSegmentRequest
+    private let expectedVideoId: String?
     private let reader = UMPReader()
     private var headers: [Int: MediaHeader] = [:]
     private var wantedHeaderId: Int?
@@ -66,8 +67,9 @@ final class SABRSegmentCollector {
         "\(label): no media in \(received)B, parts \(seenTypes)"
     }
 
-    init(request: SABRSegmentRequest) {
+    init(request: SABRSegmentRequest, expectedVideoId: String? = nil) {
         self.request = request
+        self.expectedVideoId = expectedVideoId
     }
 
     /// Whether a served header is the track that was asked for. A request
@@ -170,6 +172,13 @@ final class SABRSegmentCollector {
     private func noteHeader(_ payload: Data) {
         let fields = Protobuf.parse(payload)
         guard let header = MediaHeader(payload) else {
+            return
+        }
+        if let expectedVideoId, let servedVideoId = header.videoId,
+           !servedVideoId.isEmpty, servedVideoId != expectedVideoId {
+            failure = SABRError.server("media belongs to another video")
+            isDone = true
+            AppLog.hls("sabr rejected media for another video: expected \(expectedVideoId), got \(servedVideoId)")
             return
         }
         let id = fields.number(1) ?? 0
