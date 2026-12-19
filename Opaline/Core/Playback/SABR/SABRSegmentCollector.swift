@@ -131,8 +131,11 @@ final class SABRSegmentCollector {
             }
         case .sabrError:
             let fields = Protobuf.parse(part.payload)
-            AppLog.hls("sabr error: fields=\(fields.keys.sorted())")
-            failure = SABRError.server("server rejected the request")
+            let type = fields.string(1) ?? "unknown"
+            let code = fields.number(2)
+            let codeLabel = code.map(String.init) ?? "unknown"
+            AppLog.hls("sabr error: type=\(type), code=\(codeLabel)")
+            failure = SABRError.server("server rejected the request (\(type), code \(codeLabel))")
             isDone = true
         case .reloadPlayerResponse:
             failure = SABRError.server("player response expired")
