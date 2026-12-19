@@ -75,7 +75,6 @@ final class AuthViewController: UIViewController {
             onAuthorized?()
         }
     }
-
 }
 
 // MARK: - Configuration
@@ -240,6 +239,11 @@ private extension AuthViewController {
     }
 
     func layoutButtonsAndStatus() {
+        layoutContentStack()
+        layoutAnonymousButton()
+    }
+
+    func layoutContentStack() {
         let padding: CGFloat = 40
         NSLayoutConstraint.activate([
             contentStack.centerXAnchor.constraint(
@@ -262,7 +266,12 @@ private extension AuthViewController {
             ),
             googleButton.widthAnchor.constraint(
                 equalTo: contentStack.widthAnchor
-            ),
+            )
+        ])
+    }
+
+    func layoutAnonymousButton() {
+        NSLayoutConstraint.activate([
             anonymousButton.centerXAnchor.constraint(
                 equalTo: view.centerXAnchor
             ),
