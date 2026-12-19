@@ -2,12 +2,12 @@ import Foundation
 
 struct OAuthTokens: Codable {
     private enum CodingKeys: String, CodingKey {
-        case accessToken
-        case refreshToken
-        case expiryDate
-        case clientId
-        case clientSecret
-        case usesGoogleSignIn
+        case accessToken = "accessToken"
+        case refreshToken = "refreshToken"
+        case expiryDate = "expiryDate"
+        case clientId = "clientId"
+        case clientSecret = "clientSecret"
+        case usesGoogleSignIn = "usesGoogleSignIn"
     }
 
     var accessToken: String
