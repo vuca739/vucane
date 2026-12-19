@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		49E0100B00000000000000EB /* OpalineOpenIn.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 49E0100100000000000000E1 /* OpalineOpenIn.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		49E0100F00000000000000EF /* YouTubeLinkParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49E0100E00000000000000EE /* YouTubeLinkParser.swift */; };
+		B10000000000000000000001 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = B10000000000000000000003 /* GoogleSignIn */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -83,6 +84,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B10000000000000000000001 /* GoogleSignIn in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -140,6 +142,7 @@
 			);
 			name = Opaline;
 			packageProductDependencies = (
+				B10000000000000000000003 /* GoogleSignIn */,
 			);
 			productName = Opaline;
 			productReference = 4940A71F2F6AD27900E6C599 /* Opaline.app */;
@@ -207,6 +210,7 @@
 			mainGroup = 4940A7162F6AD27900E6C599;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				B10000000000000000000002 /* XCRemoteSwiftPackageReference \"GoogleSignIn-iOS\" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 4940A7202F6AD27900E6C599 /* Products */;
@@ -545,6 +549,22 @@
 			name = Release;
 		};
 /* End XCBuildConfiguration section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		B10000000000000000000002 /* XCRemoteSwiftPackageReference \"GoogleSignIn-iOS\" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
+			requirement = { kind = exactVersion; version = 9.2.0; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B10000000000000000000003 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B10000000000000000000002 /* XCRemoteSwiftPackageReference \"GoogleSignIn-iOS\" */;
+			productName = GoogleSignIn;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCConfigurationList section */
 		4940A71A2F6AD27900E6C599 /* Build configuration list for PBXProject "Opaline" */ = {
