@@ -124,7 +124,12 @@ enum SABRRequest {
         body += Protobuf.bytes(5, ustreamerConfig)
         body += Protobuf.bytes(16, formatId(audio))
         body += Protobuf.bytes(17, formatId(video))
-        body += Protobuf.bytes(
+        body += streamerContextField(state: state, identity: identity)
+        return body
+    }
+
+    private static func streamerContextField(state: Fetch, identity: SABRIdentity) -> Data {
+        Protobuf.bytes(
             19,
             streamerContext(
                 playbackCookie: state.playbackCookie,
@@ -132,7 +137,6 @@ enum SABRRequest {
                 contexts: state.sabrContexts
             )
         )
-        return body
     }
 
     /// A range claiming the whole of a format is already held, so the server
