@@ -26,6 +26,7 @@ final class SABRSegmentCollector {
     private(set) var failure: Error?
     private(set) var policy: SABRPolicy?
     private(set) var streamProtectionStatus: Int?
+    private(set) var redirectURL: URL?
     /// What was collected, for the next request to acknowledge.
     private(set) var deliveredRange: SABRBufferedRange?
     /// Every part type the response carried, in order — the only way to see
@@ -95,6 +96,8 @@ final class SABRSegmentCollector {
             finishIfWanted(part.payload)
         case .nextRequestPolicy:
             notePolicy(Protobuf.parse(part.payload))
+        case .sabrRedirect:
+            noteRedirect(part.payload)
         case .sabrContextUpdate, .sabrContextSendingPolicy:
             contextParts.append(SABRContextPart(type: part.type, payload: part.payload))
         default:
@@ -178,6 +181,19 @@ final class SABRSegmentCollector {
         guard let (id, _) = Protobuf.readVarint(payload, 0), Int(id) == wantedHeaderId else {
             return
         }
+        isDone = true
+    }
+
+    private func noteRedirect(_ payload: Data) {
+        guard let value = Protobuf.parse(payload).string(1),
+              value.utf8.count <= 4_096,
+              let candidate = URL(string: value),
+              candidate.scheme?.lowercased() == "https",
+              candidate.host?.lowercased().hasSuffix("googlevideo.com") == true,
+              candidate.user == nil, candidate.password == nil else {
+            return
+        }
+        redirectURL = candidate
         isDone = true
     }
 
