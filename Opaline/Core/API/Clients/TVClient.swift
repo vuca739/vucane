@@ -21,9 +21,9 @@ struct TVClient: PlaybackClient {
     let needsSignatureSolver = true
     let listsAudioTracks = true
 
-    /// The stream server serves a television only after it proves itself, and
-    /// the token binds to this install's living-room id.
-    var attestationBinding: String? { TVDeviceIdentity.livingRoomPoTokenId }
+    /// The living-room id identifies this TV in `/player` context; the GVS
+    /// PO Token itself is content-bound to the video being requested.
+    func poTokenBinding(videoId: String) -> String? { videoId }
 
     /// Whatever `youtube.com/tv` is running, scraped beside the player path.
     /// Pinning it left `cver` naming a client YouTube no longer serves, which
