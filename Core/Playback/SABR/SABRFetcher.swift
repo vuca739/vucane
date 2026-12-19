@@ -295,8 +295,9 @@ final class SABRFetcher {
             playbackCookie = cookie
         }
         if policy.backoffMs > 0 {
-            backoffUntil = Date().addingTimeInterval(Double(policy.backoffMs) / 1_000)
-            AppLog.hls("sabr backoff \(policy.backoffMs)ms")
+            let boundedBackoffMs = min(policy.backoffMs, 60_000)
+            backoffUntil = Date().addingTimeInterval(Double(boundedBackoffMs) / 1_000)
+            AppLog.hls("sabr backoff \(boundedBackoffMs)ms (server \(policy.backoffMs)ms)")
         }
         lock.unlock()
     }

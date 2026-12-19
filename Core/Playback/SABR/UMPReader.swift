@@ -102,6 +102,7 @@ final class UMPReader {
     func append(
         _ chunk: Data,
         onPart: (UMPPart) -> Void,
+        onMediaPart: () -> Void,
         onMedia: (UInt64, Data) -> Void
     ) {
         var offset = 0
@@ -119,6 +120,9 @@ final class UMPReader {
                 invalidMediaID = false
                 discardPartPayload = currentPartType != UMPPartType.media.rawValue
                     && size > Self.maxControlPartSize
+                if currentPartType == UMPPartType.media.rawValue {
+                    onMediaPart()
+                }
             }
 
             guard let remaining = partRemaining else { return }
