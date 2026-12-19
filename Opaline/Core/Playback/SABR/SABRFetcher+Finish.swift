@@ -104,8 +104,12 @@ extension SABRFetcher {
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         AppLog.hls("sabr \(collector.noMediaLine)")
-        guard collector.streamProtectionStatus == 2, retryCount == 0 else {
-            completion(.failure(SABRError.stalled))
+        guard collector.streamProtectionStatus == 2,
+              retryCount < collector.streamProtectionMaxRetries else {
+            let detail = collector.streamProtectionStatus == 3
+                ? "attestation required; refresh the playback identity"
+                : "no media returned"
+            completion(.failure(SABRError.server(detail)))
             return
         }
         let delayMs = max(collector.policy?.backoffMs ?? 0, 1_000)
@@ -115,7 +119,7 @@ extension SABRFetcher {
         ) { [weak self] in
             self?.fetch(
                 collector.request,
-                protectionRetryCount: 1,
+                protectionRetryCount: retryCount + 1,
                 completion: completion
             )
         }
