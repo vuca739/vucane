@@ -60,7 +60,9 @@ final class SABRContextStore {
     }
 
     func apply(_ parts: [SABRContextPart]) {
-        guard !parts.isEmpty else { return }
+        guard !parts.isEmpty else {
+            return
+        }
         lock.lock()
         defer { lock.unlock() }
         for part in parts {
