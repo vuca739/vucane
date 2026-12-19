@@ -193,6 +193,7 @@ final class SABRFetcher {
                 self.lastRequestedMs.removeAll()
                 self.playbackCookie = nil
                 self.backoffUntil = .distantPast
+                self.requestTimeout = 20
                 self.sessionGeneration += 1
                 self.contextStore.reset()
                 self.lock.unlock()
