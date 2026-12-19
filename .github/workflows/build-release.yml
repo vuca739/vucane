@@ -56,16 +56,6 @@ jobs:
           # `//` starts a comment in xcconfig — hence the `$()` splits.
           sed -i '' '/^APP_MANIFEST_URL/d' Config/Local.xcconfig
           if [ "${GITHUB_REPOSITORY%%/*}" = "verback2308" ]; then
-            # Upstream polls its own domain: the URL is baked into every
-            # shipped binary and can never be changed afterwards, so it must
-            # survive a repo rename or a move off GitHub. Matched on the owner,
-            # not the full name, so it keeps holding after a rename.
-            #
-            # Builds up to 1.7.x carry a custom domain that is now retired --
-            # they keep polling a host that stops answering and can never be
-            # told otherwise. That break is one-off; it must not happen twice,
-            # so this URL is now frozen, and with it the name of the repository
-            # it points into.
             printf 'APP_MANIFEST_URL = https:/$()/verback2308.github.io/repo/apps.json\n' \
               >> Config/Local.xcconfig
           else
@@ -84,9 +74,6 @@ jobs:
           PATCH=$(echo "$MARKETING" | cut -d. -f3)
           PATCH=${PATCH:-0}
           VERSION="$MAJOR_MINOR.$PATCH"
-          # MARKETING_VERSION is a floor: while its tag is already released,
-          # bump the patch. Drafts don't create tags, so a pending draft is
-          # simply replaced by the next build instead of burning a version.
           while git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; do
             PATCH=$((PATCH + 1))
             VERSION="$MAJOR_MINOR.$PATCH"
@@ -111,7 +98,7 @@ jobs:
         if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
-          name: Opaline-${{ github.ref_name }}-${{ github.run_number }}
+          name: Opaline-branch-${{ github.run_number }}
           path: Opaline_*.ipa
           if-no-files-found: error
           retention-days: 14
@@ -122,8 +109,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # Replace a stale draft for the same version, if any
-          # (published releases have tags, so they never match here).
           gh api "repos/${{ github.repository }}/releases" --paginate \
             --jq ".[] | select(.draft and .tag_name == \"$VERSION\") | .id" |
             while read -r id; do
