@@ -76,7 +76,9 @@ extension InnertubeVideoSource {
         cancellation: CancellationToken?,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
-        guard cancellation?.isCancelled != true else { return }
+        guard cancellation?.isCancelled != true else {
+            return
+        }
         let cacheKey = PlaybackResponseCache.key(
             videoId: videoId,
             client: client,
@@ -84,7 +86,7 @@ extension InnertubeVideoSource {
         )
         if let cached = PlaybackResponseCache.value(for: cacheKey) {
             AppLog.player(
-                "player response cache hit: video=\\(videoId), client=\\(client.name)"
+                "player response cache hit: video=\(videoId), client=\(client.name)"
             )
             completion(.success(cached))
             return
@@ -93,7 +95,6 @@ extension InnertubeVideoSource {
             poToken,
             videoId: videoId,
             cancellation: cancellation,
-            cacheKey: cacheKey,
             completion: completion
         )
     }
@@ -102,16 +103,22 @@ extension InnertubeVideoSource {
         _ poToken: String?,
         videoId: String,
         cancellation: CancellationToken?,
-        cacheKey: AnyHashable,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
+        let cacheKey = PlaybackResponseCache.key(
+            videoId: videoId,
+            client: client,
+            poToken: poToken
+        )
         apiClient.fetchDirectPlayback(
             videoId: videoId,
             client: client,
             poToken: poToken,
             cancellationToken: cancellation
         ) { [weak self] result in
-            guard let self, cancellation?.isCancelled != true else { return }
+            guard let self, cancellation?.isCancelled != true else {
+                return
+            }
             self.handleVisitorIdentityResult(
                 result,
                 videoId: videoId,
