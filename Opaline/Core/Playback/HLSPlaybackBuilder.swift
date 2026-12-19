@@ -260,6 +260,22 @@ private extension HLSPlaybackBuilder {
         loader.register(path: "audio.m3u8", content: audioPl)
     }
 
+    static func registerRangeSource(
+        path: String,
+        url: URL,
+        format: DashFormatInfo,
+        input: BuildInput,
+        loader: HLSPlaylistLoader
+    ) -> String {
+        loader.registerRangeSource(
+            path: path,
+            url: url,
+            headers: input.headers,
+            contentLength: format.contentLength
+        )
+        return "\(HLSGenerator.scheme)://\(path)"
+    }
+
     static func registerMainPlaylists(
         on loader: HLSPlaylistLoader,
         input: BuildInput,
