@@ -15,6 +15,7 @@ extension SABRFetcher {
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         apply(collector.policy)
+        applyNoDataTimeout(collector.noDataTimeoutMs)
         contextStore.apply(collector.contextParts)
         guard validate(result, collector: collector, completion: completion) else {
             return
