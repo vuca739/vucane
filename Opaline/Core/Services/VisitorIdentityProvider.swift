@@ -80,6 +80,15 @@ final class VisitorIdentityProvider {
         discard(cacheKey(for: client, authorization: authorization))
     }
 
+    /// Invalidates both signed-in and signed-out entries for this client.
+    /// Playback sources use this overload when they do not retain OAuth tokens.
+    func discardVisitorData(for client: PlaybackClient) {
+        discard(client.visitorIdentityKey)
+        if client.authorization == .bearer {
+            discard(client.visitorIdentityKey + "_SIGNED_OUT")
+        }
+    }
+
     func discardAllVisitorData() {
         lock.lock()
         cache.removeAll()
