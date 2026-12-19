@@ -7,6 +7,7 @@ private struct DirectPlaybackRequest {
     let poToken: String?
     let visitorData: String?
     let signatureTimestamp: Int?
+    let reloadPlaybackToken: String?
     let cancellationToken: CancellationToken?
 }
 
@@ -18,6 +19,7 @@ extension InnertubeClient {
         poToken: String? = nil,
         visitorData: String? = nil,
         signatureTimestamp: Int? = nil,
+        reloadPlaybackToken: String? = nil,
         cancellationToken: CancellationToken? = nil,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
@@ -28,6 +30,7 @@ extension InnertubeClient {
             poToken: poToken,
             visitorData: visitorData,
             signatureTimestamp: signatureTimestamp,
+            reloadPlaybackToken: reloadPlaybackToken,
             cancellationToken: cancellationToken
         )
         performDirectPlaybackRequest(request, completion: completion)
@@ -41,7 +44,8 @@ extension InnertubeClient {
             videoId: request.videoId,
             client: request.client,
             poToken: request.poToken,
-            signatureTimestamp: request.signatureTimestamp
+            signatureTimestamp: request.signatureTimestamp,
+            reloadPlaybackToken: request.reloadPlaybackToken
         )
         let headers = request.client.apiHeaders(
             token: request.token,
@@ -108,7 +112,8 @@ private extension InnertubeClient {
         videoId: String,
         client: PlaybackClient,
         poToken: String?,
-        signatureTimestamp: Int? = nil
+        signatureTimestamp: Int? = nil,
+        reloadPlaybackToken: String? = nil
     ) -> [String: Any] {
         var body = client.innertubeContext
         body["videoId"] = videoId
@@ -117,6 +122,9 @@ private extension InnertubeClient {
         var playbackCtx: [String: Any] = ["html5Preference": "HTML5_PREF_WANTS"]
         if let sts = signatureTimestamp {
             playbackCtx["signatureTimestamp"] = sts
+        }
+        if let reloadPlaybackToken, !reloadPlaybackToken.isEmpty {
+            playbackCtx["reloadPlaybackParams"] = ["token": reloadPlaybackToken]
         }
         body["playbackContext"] = ["contentPlaybackContext": playbackCtx]
         if let poToken, !poToken.isEmpty {

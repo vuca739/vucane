@@ -5,6 +5,7 @@ struct SABRFinishContext {
     let started: Date
     let protectionRetryCount: Int
     let redirectCount: Int
+    let reloadRetryCount: Int
 }
 
 extension SABRFetcher {
@@ -14,6 +15,15 @@ extension SABRFetcher {
         context: SABRFinishContext,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
+        if let token = collector.reloadPlaybackToken {
+            reloadAndRetry(
+                token,
+                request: collector.request,
+                retryCount: context.reloadRetryCount,
+                completion: completion
+            )
+            return
+        }
         apply(collector.policy)
         applyNoDataTimeout(collector.noDataTimeoutMs)
         contextStore.apply(collector.contextParts)
@@ -38,6 +48,45 @@ extension SABRFetcher {
         recordDeliveredRange(for: collector)
         logDelivery(data, collector: collector, started: context.started)
         completion(.success(data))
+    }
+
+    private func reloadAndRetry(
+        _ token: String,
+        request: SABRSegmentRequest,
+        retryCount: Int,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) {
+        guard retryCount < 2, let reloadHandler else {
+            completion(.failure(SABRError.server(
+                "SABR player reload retry limit reached or unavailable"
+            )))
+            return
+        }
+        AppLog.hls("sabr: reloading player response (\(retryCount + 1)/2)")
+        reloadHandler(token) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure(let error):
+                completion(.failure(error))
+            case .success(let session):
+                self.lock.lock()
+                self.url = session.0
+                self.redirectedURL = nil
+                self.ustreamerConfig = session.1
+                self.lastSegment.removeAll()
+                self.lastRequestedMs.removeAll()
+                self.playbackCookie = nil
+                self.lock.unlock()
+                self.contextStore.reset()
+                self.fetch(
+                    request,
+                    protectionRetryCount: 0,
+                    redirectCount: 0,
+                    reloadRetryCount: retryCount + 1,
+                    completion: completion
+                )
+            }
+        }
     }
 
     private func validate(

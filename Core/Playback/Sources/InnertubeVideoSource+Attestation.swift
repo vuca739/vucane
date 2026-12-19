@@ -12,6 +12,7 @@ extension InnertubeVideoSource {
     ) {
         guard let binding = client.poTokenBinding(videoId: videoId) else {
             sabrPoToken = nil
+            sabrPoTokenValue = nil
             completion(nil)
             return
         }
@@ -21,10 +22,12 @@ extension InnertubeVideoSource {
             guard let token = try? result.get() else {
                 AppLog.player("tv: no pot minted, playback will likely be refused")
                 self?.sabrPoToken = nil
+                self?.sabrPoTokenValue = nil
                 completion(nil)
                 return
             }
             self?.sabrPoToken = SABRDelivery.decodeConfig(token)
+            self?.sabrPoTokenValue = token
             completion(token)
         }
     }

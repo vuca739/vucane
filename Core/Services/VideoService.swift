@@ -180,6 +180,15 @@ protocol WatchService: AnyObject {
         cancellationToken: CancellationToken?,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     )
+    func fetchReloadedDirectPlayback(
+        videoId: String,
+        client: PlaybackClient,
+        poToken: String?,
+        visitorData: String?,
+        reloadPlaybackToken: String,
+        cancellationToken: CancellationToken?,
+        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
+    )
     func fetchComments(
         videoId: String,
         continuation: String?,

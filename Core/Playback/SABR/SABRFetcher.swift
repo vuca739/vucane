@@ -35,12 +35,14 @@ final class SABRFetcher {
         let cookie: Data?
         let sabrContexts: SABRContextSnapshot
         let timeout: TimeInterval
+        let ustreamerConfig: Data
     }
 
     private let transport: HTTPTransport
-    let url: URL
+    var url: URL
     var redirectedURL: URL?
-    let ustreamerConfig: Data
+    var ustreamerConfig: Data
+    var reloadHandler: ((String, @escaping (Result<(URL, Data), Error>) -> Void) -> Void)?
     let identity: SABRIdentity
 
     /// Guards everything below; requests run concurrently, one per segment,
@@ -79,13 +81,14 @@ final class SABRFetcher {
         _ request: SABRSegmentRequest,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        fetch(request, protectionRetryCount: 0, redirectCount: 0, completion: completion)
+        fetch(request, protectionRetryCount: 0, redirectCount: 0, reloadRetryCount: 0, completion: completion)
     }
 
     func fetch(
         _ request: SABRSegmentRequest,
         protectionRetryCount: Int,
         redirectCount: Int = 0,
+        reloadRetryCount: Int = 0,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         lock.lock()
@@ -105,6 +108,7 @@ final class SABRFetcher {
                         request,
                         protectionRetryCount: protectionRetryCount,
                         redirectCount: redirectCount,
+                        reloadRetryCount: reloadRetryCount,
                         completion: completion
                     )
                 }
@@ -114,6 +118,7 @@ final class SABRFetcher {
             request,
             protectionRetryCount: protectionRetryCount,
             redirectCount: redirectCount,
+            reloadRetryCount: reloadRetryCount,
             completion: completion
         )
     }
@@ -122,6 +127,7 @@ final class SABRFetcher {
         _ request: SABRSegmentRequest,
         protectionRetryCount: Int,
         redirectCount: Int,
+        reloadRetryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         let collector = SABRSegmentCollector(request: request)
@@ -139,7 +145,8 @@ final class SABRFetcher {
                 context: SABRFinishContext(
                     started: started,
                     protectionRetryCount: protectionRetryCount,
-                    redirectCount: redirectCount
+                    redirectCount: redirectCount,
+                    reloadRetryCount: reloadRetryCount
                 ),
                 completion: completion
             )
@@ -206,7 +213,8 @@ final class SABRFetcher {
             held: lastSegment[itag],
             cookie: playbackCookie,
             sabrContexts: contextStore.snapshot(),
-            timeout: requestTimeout
+            timeout: requestTimeout,
+            ustreamerConfig: ustreamerConfig
         )
     }
 
@@ -223,7 +231,7 @@ final class SABRFetcher {
             url: URL(string: "\(requestURL.absoluteString)&rn=\(state.number)") ?? requestURL,
             headers: headers,
             body: SABRRequest.segment(
-                ustreamerConfig: ustreamerConfig,
+                ustreamerConfig: state.ustreamerConfig,
                 state: SABRRequest.Fetch(
                     format: request.format,
                     other: request.other,

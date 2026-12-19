@@ -59,6 +59,13 @@ final class SABRContextStore {
         return SABRContextSnapshot(values: values, unsentTypes: unsent)
     }
 
+    func reset() {
+        lock.lock()
+        contexts.removeAll()
+        order.removeAll()
+        lock.unlock()
+    }
+
     func apply(_ parts: [SABRContextPart]) {
         guard !parts.isEmpty else {
             return

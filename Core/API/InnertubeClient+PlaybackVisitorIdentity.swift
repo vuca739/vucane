@@ -17,6 +17,58 @@ private struct PlaybackRequestContext {
 }
 
 extension InnertubeClient {
+    func reloadPlayback(
+        videoId: String,
+        playbackClient: PlaybackClient,
+        poToken: String?,
+        visitorData: String?,
+        reloadPlaybackToken: String,
+        cancellation: CancellationToken?,
+        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
+    ) {
+        guard !reloadPlaybackToken.isEmpty, cancellation?.isCancelled != true else {
+            completion(.failure(APIError.notReady))
+            return
+        }
+        let send: (String, Int?) -> Void = { [weak self] token, timestamp in
+            guard let self, cancellation?.isCancelled != true else { return }
+            self.executeDirectPlayback(
+                videoId: videoId,
+                client: playbackClient,
+                token: token,
+                poToken: poToken,
+                visitorData: visitorData,
+                signatureTimestamp: timestamp,
+                reloadPlaybackToken: reloadPlaybackToken,
+                cancellationToken: cancellation,
+                completion: completion
+            )
+        }
+        let resolveTimestamp: (String) -> Void = { token in
+            if playbackClient.needsSignatureSolver {
+                SignatureTimestampService.shared.tvSignatureTimestamp { timestamp in
+                    send(token, timestamp)
+                }
+            } else {
+                SignatureTimestampService.shared.fetch { timestamp in
+                    send(token, timestamp)
+                }
+            }
+        }
+        switch playbackClient.authorization {
+        case .anonymous:
+            send("", nil)
+        case .bearer:
+            OAuthClient.shared.validToken { result in
+                guard cancellation?.isCancelled != true else { return }
+                switch result {
+                case .success(let token): resolveTimestamp(token)
+                case .failure(let error): completion(.failure(error))
+                }
+            }
+        }
+    }
+
     func oauthPlayback(
         videoId: String,
         playbackClient: PlaybackClient,

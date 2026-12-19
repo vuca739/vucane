@@ -348,6 +348,27 @@ extension InnertubeClient {
         }
     }
 
+    func fetchReloadedDirectPlayback(
+        videoId: String,
+        client: PlaybackClient,
+        poToken: String?,
+        visitorData: String?,
+        reloadPlaybackToken: String,
+        cancellationToken: CancellationToken?,
+        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
+    ) {
+        AppLog.innertube("reloadDirectPlayback: \(videoId), client: \(client.name)")
+        reloadPlayback(
+            videoId: videoId,
+            playbackClient: client,
+            poToken: poToken,
+            visitorData: visitorData,
+            reloadPlaybackToken: reloadPlaybackToken,
+            cancellation: cancellationToken,
+            completion: completion
+        )
+    }
+
     func fetchWatchtimeURLs(
         videoId: String,
         completion: @escaping (WatchtimeURLs?) -> Void

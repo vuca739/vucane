@@ -168,6 +168,26 @@ final class OfflineWatchService: WatchService {
     /// with the video stands in when there is none. The saved copy holds one
     /// order, so its sort menu is dropped: a chip nobody can answer offline
     /// only empties the list the video came with.
+    func fetchReloadedDirectPlayback(
+        videoId: String,
+        client: PlaybackClient,
+        poToken: String?,
+        visitorData: String?,
+        reloadPlaybackToken: String,
+        cancellationToken: CancellationToken?,
+        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
+    ) {
+        inner.fetchReloadedDirectPlayback(
+            videoId: videoId,
+            client: client,
+            poToken: poToken,
+            visitorData: visitorData,
+            reloadPlaybackToken: reloadPlaybackToken,
+            cancellationToken: cancellationToken,
+            completion: completion
+        )
+    }
+
     func fetchComments(
         videoId: String,
         continuation: String?,

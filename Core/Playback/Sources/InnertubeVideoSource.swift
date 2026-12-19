@@ -49,6 +49,8 @@ final class InnertubeVideoSource: VideoSource {
     var delivery: StreamDelivery?
     /// The decoded po token this source's SABR sessions stream under (TV only).
     var sabrPoToken: Data?
+    /// Original encoded PO token for a same-identity /player reload.
+    var sabrPoTokenValue: String?
     private let liveHLS: LiveHLSPlayback
     let client: PlaybackClient
     /// How this source's bytes arrive — one delivery, chosen when the source

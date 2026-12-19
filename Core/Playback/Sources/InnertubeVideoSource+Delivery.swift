@@ -33,6 +33,23 @@ extension InnertubeVideoSource {
             poToken: sabrPoToken,
             visitorData: request.info.visitorData
         )
+        if let sabr = stream as? SABRDelivery {
+            sabr.reloadPlayback = { [weak self] token, done in
+                guard let self, let videoId = self.currentVideoId else {
+                    done(.failure(SABRError.server("missing video identity for player reload")))
+                    return
+                }
+                self.apiClient.fetchReloadedDirectPlayback(
+                    videoId: videoId,
+                    client: self.client,
+                    poToken: self.sabrPoTokenValue,
+                    visitorData: request.info.visitorData,
+                    reloadPlaybackToken: token,
+                    cancellationToken: nil,
+                    completion: done
+                )
+            }
+        }
         delivery = stream
         let started = CACurrentMediaTime()
         stream.prepare(request) { result in

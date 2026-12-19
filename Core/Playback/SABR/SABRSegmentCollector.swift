@@ -31,6 +31,8 @@ final class SABRSegmentCollector {
     /// Server's no-data timeout for subsequent segment requests, in ms.
     private(set) var noDataTimeoutMs: Int?
     private(set) var redirectURL: URL?
+    /// Token supplied by UMP part 46 for the next /player request.
+    private(set) var reloadPlaybackToken: String?
     /// What was collected, for the next request to acknowledge.
     private(set) var deliveredRange: SABRBufferedRange?
     /// Every part type the response carried, in order — the only way to see
@@ -132,11 +134,26 @@ final class SABRSegmentCollector {
         case .sabrError:
             handleSABRError(part.payload)
         case .reloadPlayerResponse:
-            failure = SABRError.server("player response expired")
-            isDone = true
+            noteReloadPlayerResponse(part.payload)
         default:
             break
         }
+    }
+
+    /// ReloadPlayerResponse(1) -> ReloadPlaybackContext(1)
+    /// -> ReloadPlaybackParams(1) -> token.
+    private func noteReloadPlayerResponse(_ payload: Data) {
+        guard let context = Protobuf.parse(payload).data(1),
+              let params = Protobuf.parse(context).data(1),
+              let token = Protobuf.parse(params).string(1),
+              !token.isEmpty, token.utf8.count <= 4_096 else {
+            failure = SABRError.server("malformed SABR reload-player-response")
+            isDone = true
+            return
+        }
+        reloadPlaybackToken = token
+        isDone = true
+        AppLog.hls("sabr requested player response reload")
     }
 
     private func handleSABRError(_ payload: Data) {
