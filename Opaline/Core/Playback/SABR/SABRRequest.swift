@@ -126,7 +126,11 @@ enum SABRRequest {
         body += Protobuf.bytes(17, formatId(video))
         body += Protobuf.bytes(
             19,
-            streamerContext(playbackCookie: state.playbackCookie, identity: identity)
+            streamerContext(
+                playbackCookie: state.playbackCookie,
+                identity: identity,
+                contexts: state.sabrContexts
+            )
         )
         return body
     }
