@@ -47,25 +47,6 @@ final class OAuthClient {
         tokens = loadFromKeychain()
     }
 
-    /// Stores credentials issued by the native Google Sign-In SDK. The SDK
-    /// keeps its own refresh state in Keychain; OAuthClient mirrors the
-    /// current access token for the existing YouTube transport layer.
-    func saveGoogleSignIn(_ user: GIDGoogleUser) {
-        let expiry = user.accessToken.expirationDate
-            ?? Date().addingTimeInterval(3600)
-        let value = OAuthTokens(
-            accessToken: user.accessToken.tokenString,
-            refreshToken: user.refreshToken.tokenString,
-            expiryDate: expiry,
-            clientId: "693116293901-rb379ujc7k818n4c4fqae4jkqtame205.apps.googleusercontent.com",
-            clientSecret: "",
-            usesGoogleSignIn: true
-        )
-        tokens = value
-        isAnonymous = false
-        saveToKeychain(value)
-        AppLog.auth("native Google sign-in token saved")
-    }
 }
 
 extension OAuthClient {
