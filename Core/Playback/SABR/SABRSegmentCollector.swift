@@ -261,7 +261,9 @@ final class SABRSegmentCollector {
               value.utf8.count <= 4_096,
               let candidate = URL(string: value),
               candidate.scheme?.lowercased() == "https",
-              candidate.host?.lowercased().hasSuffix("googlevideo.com") == true,
+              let host = candidate.host?.lowercased(),
+              host == "googlevideo.com" || host.hasSuffix(".googlevideo.com"),
+              candidate.port == nil || candidate.port == 443,
               candidate.user == nil, candidate.password == nil else {
             return
         }
