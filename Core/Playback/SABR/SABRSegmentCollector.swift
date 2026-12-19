@@ -34,6 +34,8 @@ final class SABRSegmentCollector {
     private(set) var redirectURL: URL?
     /// Token supplied by UMP part 46 for the next /player request.
     private(set) var reloadPlaybackToken: String?
+    /// Server-directed seek target from UMP part 45, normalized to milliseconds.
+    private(set) var seekTimeMs: Int?
     /// What was collected, for the next request to acknowledge.
     private(set) var deliveredRange: SABRBufferedRange?
     /// Every part type the response carried, in order — the only way to see
@@ -135,11 +137,29 @@ final class SABRSegmentCollector {
             }
         case .sabrError:
             handleSABRError(part.payload)
+        case .sabrSeek:
+            noteSeek(part.payload)
         case .reloadPlayerResponse:
             noteReloadPlayerResponse(part.payload)
         default:
             break
         }
+    }
+
+    /// SabrSeek.mediaTime / timescale -> milliseconds.
+    private func noteSeek(_ payload: Data) {
+        let fields = Protobuf.parse(payload)
+        guard let mediaTime = fields.number(1),
+              let timescale = fields.number(2),
+              mediaTime >= 0, timescale > 0 else {
+            return
+        }
+        let milliseconds = Double(mediaTime) * 1_000 / Double(timescale)
+        guard milliseconds.isFinite, milliseconds <= Double(Int.max) else {
+            return
+        }
+        seekTimeMs = Int(milliseconds.rounded())
+        isDone = true
     }
 
     /// ReloadPlayerResponse(1) -> ReloadPlaybackContext(1)

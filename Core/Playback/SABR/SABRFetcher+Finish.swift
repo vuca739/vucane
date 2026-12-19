@@ -6,6 +6,7 @@ struct SABRFinishContext {
     let protectionRetryCount: Int
     let redirectCount: Int
     let reloadRetryCount: Int
+    let seekRetryCount: Int
     let sessionGeneration: Int
 }
 
@@ -21,6 +22,7 @@ extension SABRFetcher {
                 collector.request,
                 protectionRetryCount: 0,
                 reloadRetryCount: context.reloadRetryCount,
+                seekRetryCount: context.seekRetryCount,
                 completion: completion
             )
             return
@@ -40,6 +42,9 @@ extension SABRFetcher {
         guard validate(result, collector: collector, completion: completion) else {
             return
         }
+        if followSeekIfNeeded(collector, context: context, completion: completion) {
+            return
+        }
         if followRedirectIfNeeded(collector, context: context, completion: completion) {
             return
         }
@@ -56,6 +61,7 @@ extension SABRFetcher {
                 collector,
                 retryCount: context.protectionRetryCount,
                 reloadRetryCount: context.reloadRetryCount,
+                seekRetryCount: context.seekRetryCount,
                 completion: completion
             )
             return
@@ -89,6 +95,7 @@ extension SABRFetcher {
                     protectionRetryCount: 0,
                     redirectCount: 0,
                     reloadRetryCount: retryCount + 1,
+                    seekRetryCount: 0,
                     completion: completion
                 )
             }
@@ -110,6 +117,38 @@ extension SABRFetcher {
         default:
             return true
         }
+    }
+
+    private func followSeekIfNeeded(
+        _ collector: SABRSegmentCollector,
+        context: SABRFinishContext,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) -> Bool {
+        guard let targetMs = collector.seekTimeMs, !collector.request.isInit else {
+            return false
+        }
+        guard context.seekRetryCount < 2 else {
+            completion(.failure(SABRError.server("SABR seek directive loop")))
+            return true
+        }
+        let old = collector.request
+        let redirected = SABRSegmentRequest(
+            format: old.format,
+            other: old.other,
+            sequence: old.sequence,
+            timeMs: targetMs,
+            initRange: old.initRange
+        )
+        AppLog.hls("sabr seek directive: \(old.timeMs)ms -> \(targetMs)ms")
+        fetch(
+            redirected,
+            protectionRetryCount: context.protectionRetryCount,
+            redirectCount: context.redirectCount,
+            reloadRetryCount: context.reloadRetryCount,
+            seekRetryCount: context.seekRetryCount + 1,
+            completion: completion
+        )
+        return true
     }
 
     private func followRedirectIfNeeded(
@@ -134,6 +173,7 @@ extension SABRFetcher {
             protectionRetryCount: context.protectionRetryCount,
             redirectCount: context.redirectCount + 1,
             reloadRetryCount: context.reloadRetryCount,
+            seekRetryCount: context.seekRetryCount,
             completion: completion
         )
         return true
@@ -159,6 +199,7 @@ extension SABRFetcher {
         _ collector: SABRSegmentCollector,
         retryCount: Int,
         reloadRetryCount: Int,
+        seekRetryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         AppLog.hls("sabr \(collector.noMediaLine)")
@@ -179,6 +220,7 @@ extension SABRFetcher {
                 collector.request,
                 protectionRetryCount: retryCount + 1,
                 reloadRetryCount: reloadRetryCount,
+                seekRetryCount: seekRetryCount,
                 completion: completion
             )
         }

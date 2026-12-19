@@ -194,7 +194,7 @@ final class SABRFetcher {
         _ request: SABRSegmentRequest,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        fetch(request, protectionRetryCount: 0, redirectCount: 0, reloadRetryCount: 0, completion: completion)
+        fetch(request, protectionRetryCount: 0, redirectCount: 0, reloadRetryCount: 0, seekRetryCount: 0, completion: completion)
     }
 
     func fetch(
@@ -202,6 +202,7 @@ final class SABRFetcher {
         protectionRetryCount: Int,
         redirectCount: Int = 0,
         reloadRetryCount: Int = 0,
+        seekRetryCount: Int = 0,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         lock.lock()
@@ -222,6 +223,7 @@ final class SABRFetcher {
                         protectionRetryCount: protectionRetryCount,
                         redirectCount: redirectCount,
                         reloadRetryCount: reloadRetryCount,
+                        seekRetryCount: seekRetryCount,
                         completion: completion
                     )
                 }
@@ -232,6 +234,7 @@ final class SABRFetcher {
             protectionRetryCount: protectionRetryCount,
             redirectCount: redirectCount,
             reloadRetryCount: reloadRetryCount,
+            seekRetryCount: seekRetryCount,
             completion: completion
         )
     }
@@ -241,6 +244,7 @@ final class SABRFetcher {
         protectionRetryCount: Int,
         redirectCount: Int,
         reloadRetryCount: Int,
+        seekRetryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         let collector = SABRSegmentCollector(request: request, expectedVideoId: expectedVideoId)
@@ -260,6 +264,7 @@ final class SABRFetcher {
                     protectionRetryCount: protectionRetryCount,
                     redirectCount: redirectCount,
                     reloadRetryCount: reloadRetryCount,
+                    seekRetryCount: seekRetryCount,
                     sessionGeneration: requestState.sessionGeneration
                 ),
                 completion: completion
