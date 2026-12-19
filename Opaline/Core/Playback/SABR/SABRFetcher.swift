@@ -79,6 +79,14 @@ final class SABRFetcher {
         _ request: SABRSegmentRequest,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
+        fetch(request, protectionRetryCount: 0, completion: completion)
+    }
+
+    private func fetch(
+        _ request: SABRSegmentRequest,
+        protectionRetryCount: Int,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) {
         lock.lock()
         let stopped = self.stopped
         let wait = backoffUntil.timeIntervalSinceNow
@@ -92,15 +100,24 @@ final class SABRFetcher {
             // told again.
             DispatchQueue.global(qos: .userInitiated)
                 .asyncAfter(deadline: .now() + wait) { [weak self] in
-                    self?.fetch(request, completion: completion)
+                    self?.fetch(
+                        request,
+                        protectionRetryCount: protectionRetryCount,
+                        completion: completion
+                    )
                 }
             return
         }
-        send(request, completion: completion)
+        send(
+            request,
+            protectionRetryCount: protectionRetryCount,
+            completion: completion
+        )
     }
 
     private func send(
         _ request: SABRSegmentRequest,
+        protectionRetryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         let collector = SABRSegmentCollector(request: request)
@@ -111,7 +128,13 @@ final class SABRFetcher {
             // the stream running on past what this request was about.
             return !collector.isDone
         } completion: { [weak self] result in
-            self?.finish(result, collector: collector, started: started, completion: completion)
+            self?.finish(
+                result,
+                collector: collector,
+                started: started,
+                protectionRetryCount: protectionRetryCount,
+                completion: completion
+            )
         }
     }
 
@@ -138,6 +161,7 @@ final class SABRFetcher {
         _ result: Result<HTTPResponse, Error>,
         collector: SABRSegmentCollector,
         started: Date,
+        protectionRetryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         apply(collector.policy)
@@ -160,6 +184,20 @@ final class SABRFetcher {
         }
         guard let data = collector.segment else {
             AppLog.hls("sabr \(collector.noMediaLine)")
+            if collector.streamProtectionStatus == 2, protectionRetryCount == 0 {
+                let delayMs = max(collector.policy?.backoffMs ?? 0, 1_000)
+                AppLog.hls("sabr protection pending; retrying once in \(delayMs)ms")
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(
+                    deadline: .now() + Double(delayMs) / 1_000
+                ) { [weak self] in
+                    self?.fetch(
+                        collector.request,
+                        protectionRetryCount: 1,
+                        completion: completion
+                    )
+                }
+                return
+            }
             completion(.failure(SABRError.stalled))
             return
         }
