@@ -7,7 +7,7 @@ name: Build IPA
 
 on:
   push:
-    branches: [main, opaline-1.12.0-build23-live-tab-personalization, opaline-livechat-keyboard-gift-cleanup, fix/sabr-no-media-recovery, feature/google-auth-sabr-recovery]
+    branches: [main, opaline-1.12.0-build23-live-tab-personalization, opaline-livechat-keyboard-gift-cleanup, fix/sabr-no-media-recovery, feature/google-auth-sabr-recovery, feature/signed-in-tv-first]
     paths-ignore:
       - "source/**"
       - "**.md"
