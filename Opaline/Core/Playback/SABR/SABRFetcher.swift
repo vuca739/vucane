@@ -34,6 +34,7 @@ final class SABRFetcher {
         let held: SABRBufferedRange?
         let cookie: Data?
         let sabrContexts: SABRContextSnapshot
+        let timeout: TimeInterval
     }
 
     private let transport: HTTPTransport
@@ -51,6 +52,7 @@ final class SABRFetcher {
     let contextStore = SABRContextStore()
     private var backoffUntil = Date.distantPast
     private var requestNumber = 0
+    private var requestTimeout: TimeInterval = 20
     private var stopped = false
 
     init(
@@ -178,6 +180,15 @@ final class SABRFetcher {
         lock.unlock()
     }
 
+    func applyNoDataTimeout(_ timeoutMs: Int?) {
+        guard let timeoutMs, timeoutMs > 0 else {
+            return
+        }
+        lock.lock()
+        requestTimeout = Double(min(max(timeoutMs, 1_000), 60_000)) / 1_000
+        lock.unlock()
+    }
+
     private func stateFor(_ request: SABRSegmentRequest) -> RequestState {
         lock.lock()
         defer { lock.unlock() }
@@ -194,7 +205,8 @@ final class SABRFetcher {
             number: requestNumber,
             held: lastSegment[itag],
             cookie: playbackCookie,
-            sabrContexts: contextStore.snapshot()
+            sabrContexts: contextStore.snapshot(),
+            timeout: requestTimeout
         )
     }
 
@@ -225,7 +237,7 @@ final class SABRFetcher {
             ),
             // One segment is seconds of media; a request still running after
             // this is one the player gave up on long ago.
-            timeout: 20,
+            timeout: state.timeout,
             // Anonymous: cookies were tried on device and changed nothing.
             sendsCookies: false,
             isPlayback: true
