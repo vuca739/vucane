@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Visitor identity retries
+// MARK: - Visitor identity retry policy
 
 private enum VisitorIdentityRetryPolicy {
     static let maxAttempts = 3
@@ -14,34 +14,50 @@ private enum VisitorIdentityRetryPolicy {
     )
 }
 
-private struct VisitorIdentityAttempt {
-    let videoId: String
-    let cancellationToken: CancellationToken?
-    let index: Int
+private enum VisitorIdentityRetryCoordinator {
+    private static let lock = NSLock()
+    private static var attemptsByVideo: [String: Int] = [:]
+
+    static func isExhausted(for videoId: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return (attemptsByVideo[videoId] ?? 0) >= VisitorIdentityRetryPolicy.maxAttempts
+    }
+
+    static func recordRejection(for videoId: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        let attempts = (attemptsByVideo[videoId] ?? 0) + 1
+        attemptsByVideo[videoId] = attempts
+        return attempts
+    }
+
+    static func reset(for videoId: String) {
+        lock.lock()
+        attemptsByVideo[videoId] = nil
+        lock.unlock()
+    }
 }
 
 extension InnertubeVideoSource {
-    /// Fetches this client's player response, retrying VisionOS visitor IDs
-    /// when the response's signed stream URLs carry the attestation A/B marker.
+    /// Reset the per-video budget when a new playback chain is started.
+    static func resetVisitorIdentityAttempts(for videoId: String) {
+        VisitorIdentityRetryCoordinator.reset(for: videoId)
+    }
+
+    /// Fetches this client's player response. VisionOS responses whose signed
+    /// URLs carry `pcm2=yes` are retried with a new visitor identity.
     func fetchInfo(
         videoId: String,
         cancellation: CancellationToken?,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
-        fetchInfo(
-            videoId: videoId,
-            cancellation: cancellation,
-            visitorIdentityAttempt: 0,
-            completion: completion
-        )
-    }
-
-    private func fetchInfo(
-        videoId: String,
-        cancellation: CancellationToken?,
-        visitorIdentityAttempt: Int,
-        completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
-    ) {
+        guard client.name != "VISIONOS"
+                || !VisitorIdentityRetryCoordinator.isExhausted(for: videoId) else {
+            AppLog.player("VISIONOS visitor identity attempts exhausted; skipping client")
+            completion(.failure(VisitorIdentityRetryPolicy.attestationError))
+            return
+        }
         currentVideoId = videoId
         mintingTokenIfNeeded(videoId: videoId) { [weak self] poToken in
             guard let self else {
@@ -58,11 +74,8 @@ extension InnertubeVideoSource {
                 }
                 self.handleVisitorIdentityResult(
                     result,
-                    attempt: VisitorIdentityAttempt(
-                        videoId: videoId,
-                        cancellationToken: cancellation,
-                        index: visitorIdentityAttempt
-                    ),
+                    videoId: videoId,
+                    cancellation: cancellation,
                     completion: completion
                 )
             }
@@ -71,15 +84,21 @@ extension InnertubeVideoSource {
 
     private func handleVisitorIdentityResult(
         _ result: Result<DirectPlaybackInfo, Error>,
-        attempt: VisitorIdentityAttempt,
+        videoId: String,
+        cancellation: CancellationToken?,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
-        guard case .success(let info) = result,
-              requiresFreshVisitorIdentity(info) else {
+        guard case .success(let info) = result else {
             completion(result)
             return
         }
-        guard attempt.index + 1 < VisitorIdentityRetryPolicy.maxAttempts else {
+        guard requiresFreshVisitorIdentity(info) else {
+            VisitorIdentityRetryCoordinator.reset(for: videoId)
+            completion(result)
+            return
+        }
+        let attempt = VisitorIdentityRetryCoordinator.recordRejection(for: videoId)
+        guard attempt < VisitorIdentityRetryPolicy.maxAttempts else {
             AppLog.player(
                 "VISIONOS pcm2=yes persisted after "
                     + "\(VisitorIdentityRetryPolicy.maxAttempts) visitor IDs; "
@@ -88,19 +107,17 @@ extension InnertubeVideoSource {
             completion(.failure(VisitorIdentityRetryPolicy.attestationError))
             return
         }
-        let nextAttempt = attempt.index + 1
         AppLog.player(
             "VISIONOS pcm2=yes — refreshing visitor identity "
-                + "\(nextAttempt + 1)/\(VisitorIdentityRetryPolicy.maxAttempts)"
+                + "\(attempt + 1)/\(VisitorIdentityRetryPolicy.maxAttempts)"
         )
         InnertubeSession.invalidateVisitorIdentity(
             reason: "VISIONOS pcm2=yes attestation A/B test",
             bumpGeneration: false
         )
         fetchInfo(
-            videoId: attempt.videoId,
-            cancellation: attempt.cancellationToken,
-            visitorIdentityAttempt: nextAttempt,
+            videoId: videoId,
+            cancellation: cancellation,
             completion: completion
         )
     }
