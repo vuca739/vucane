@@ -47,6 +47,7 @@ extension InnertubeVideoSource {
 
     /// Fetches this client's player response. VisionOS responses whose signed
     /// URLs carry `pcm2=yes` are retried with a new visitor identity.
+    /// Responses are cached only for the same video/client/token generation.
     func fetchInfo(
         videoId: String,
         cancellation: CancellationToken?,
@@ -60,7 +61,19 @@ extension InnertubeVideoSource {
         }
         currentVideoId = videoId
         mintingTokenIfNeeded(videoId: videoId) { [weak self] poToken in
-            guard let self else {
+            guard let self, cancellation?.isCancelled != true else {
+                return
+            }
+            let cacheKey = PlaybackResponseCache.key(
+                videoId: videoId,
+                client: self.client,
+                poToken: poToken
+            )
+            if let cached = PlaybackResponseCache.value(for: cacheKey) {
+                AppLog.player(
+                    "player response cache hit: video=\(videoId), client=\(self.client.name)"
+                )
+                completion(.success(cached))
                 return
             }
             self.apiClient.fetchDirectPlayback(
@@ -69,15 +82,19 @@ extension InnertubeVideoSource {
                 poToken: poToken,
                 cancellationToken: cancellation
             ) { [weak self] result in
-                guard let self else {
+                guard let self, cancellation?.isCancelled != true else {
                     return
                 }
                 self.handleVisitorIdentityResult(
                     result,
                     videoId: videoId,
-                    cancellation: cancellation,
-                    completion: completion
-                )
+                    cancellation: cancellation
+                ) { validated in
+                    if case .success(let info) = validated {
+                        PlaybackResponseCache.store(info, for: cacheKey)
+                    }
+                    completion(validated)
+                }
             }
         }
     }
