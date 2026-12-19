@@ -158,7 +158,10 @@ extension PlaybackFacade {
     /// fixes genuine URL expiry), then move to the next step, then stop.
     /// Returns false when the budget is spent, and the shell shows the error
     /// rather than hammering the API forever.
-    func recover(cancellationToken: CancellationToken) -> Bool {
+    func recover(
+        cancellationToken: CancellationToken,
+        advanceToNextSource: Bool = false
+    ) -> Bool {
         guard let videoId = currentVideoId,
               let apiClient = currentApiClient else {
             return false
@@ -174,6 +177,14 @@ extension PlaybackFacade {
             return false
         }
         AppLog.player("recovery attempt \(recoveryAttempts)")
+        // Morphe-style fallback: a SABR response with no media is not a
+        // transient URL expiry. Retrying the same SABR client repeats the
+        // empty response, so move directly to the next configured source.
+        if advanceToNextSource, let chain = activeChain {
+            context?.updateStatusLabel("player.status.refreshing".localized)
+            advanceChain(chain, videoId: videoId, cancellationToken: cancellationToken)
+            return true
+        }
         // Once for a URL that simply expired; the second time the step itself
         // is failing, so the video goes to the next step in the user's chain.
         guard recoveryAttempts > 1, let chain = activeChain else {
