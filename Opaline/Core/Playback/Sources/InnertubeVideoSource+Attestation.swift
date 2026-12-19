@@ -4,10 +4,13 @@ import Foundation
 
 extension InnertubeVideoSource {
     /// A television has to prove itself before the stream server will serve
-    /// it; the anonymous clients are taken as they are. The token binds to
-    /// what the client names, and goes on to sign every SABR request.
-    func mintingTokenIfNeeded(_ completion: @escaping (String?) -> Void) {
-        guard let binding = client.attestationBinding else {
+    /// it; the anonymous clients are taken as they are. GVS PO Tokens are
+    /// minted for the requested video, then attached to every SABR request.
+    func mintingTokenIfNeeded(
+        videoId: String,
+        completion: @escaping (String?) -> Void
+    ) {
+        guard let binding = client.poTokenBinding(videoId: videoId) else {
             sabrPoToken = nil
             completion(nil)
             return
