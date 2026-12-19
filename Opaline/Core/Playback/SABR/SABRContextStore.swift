@@ -1,0 +1,121 @@
+import Foundation
+
+/// One context directive emitted by a SABR UMP response.
+struct SABRContextPart {
+    let type: Int
+    let payload: Data
+}
+
+/// The exact context values and unsent context types to echo in StreamerContext.
+struct SABRContextSnapshot {
+    let values: [Data]
+    let unsentTypes: [Int]
+}
+
+/// Morphe's WebsiteStream keeps SABR contexts per stream and echoes them on
+/// subsequent requests. Without this state, web/SABR sessions can answer with
+/// policy/context updates but withhold media indefinitely.
+final class SABRContextStore {
+    private enum Part {
+        static let update = 57
+        static let sendingPolicy = 59
+    }
+
+    private enum Field {
+        static let updateType = 1
+        static let updateValue = 3
+        static let sendByDefault = 4
+        static let writePolicy = 5
+        static let keepExisting = 2
+        static let start = 1
+        static let stop = 2
+        static let discard = 3
+    }
+
+    private struct Context {
+        var value: Data
+        var shouldSend: Bool
+    }
+
+    private let lock = NSLock()
+    private var contexts: [Int: Context] = [:]
+    private var order: [Int] = []
+
+    func snapshot() -> SABRContextSnapshot {
+        lock.lock()
+        defer { lock.unlock() }
+        var values: [Data] = []
+        var unsent: [Int] = []
+        for type in order {
+            guard let context = contexts[type] else { continue }
+            if context.shouldSend {
+                var message = Protobuf.int(1, type)
+                message += Protobuf.bytes(2, context.value)
+                values.append(message)
+            } else {
+                unsent.append(type)
+            }
+        }
+        return SABRContextSnapshot(values: values, unsentTypes: unsent)
+    }
+
+    func apply(_ parts: [SABRContextPart]) {
+        guard !parts.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        for part in parts {
+            switch part.type {
+            case Part.update:
+                applyUpdate(part.payload)
+            case Part.sendingPolicy:
+                applySendingPolicy(part.payload)
+            default:
+                continue
+            }
+        }
+    }
+
+    private func applyUpdate(_ payload: Data) {
+        let fields = Protobuf.parse(payload)
+        guard let type = fields.number(Field.updateType),
+              let value = fields.data(Field.updateValue) else { return }
+        let sendByDefault = fields.number(Field.sendByDefault) == 1
+        let writePolicy = fields.number(Field.writePolicy) ?? 0
+        if contexts[type] != nil, writePolicy == Field.keepExisting {
+            return
+        }
+        if contexts[type] == nil {
+            order.append(type)
+        }
+        contexts[type] = Context(value: value, shouldSend: contexts[type]?.shouldSend ?? sendByDefault)
+    }
+
+    private func applySendingPolicy(_ payload: Data) {
+        let fields = Protobuf.parse(payload)
+        for field in [Field.start, Field.stop, Field.discard] {
+            guard let entries = fields[field] else { continue }
+            var types: [Int] = []
+            for entry in entries {
+                switch entry {
+                case .number(let value):
+                    types.append(value)
+                case .data(let packed):
+                    var offset = 0
+                    while let (value, next) = Protobuf.readVarint(packed, offset) {
+                        types.append(Int(value))
+                        offset = next
+                    }
+                }
+            }
+            for type in types {
+                if field == Field.discard {
+                    contexts.removeValue(forKey: type)
+                    order.removeAll { $0 == type }
+                } else if var context = contexts[type] {
+                    context.shouldSend = field == Field.start
+                    contexts[type] = context
+                }
+            }
+        }
+    }
+}

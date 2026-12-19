@@ -31,6 +31,7 @@ final class SABRSegmentCollector {
     /// Every part type the response carried, in order — the only way to see
     /// what the server answered with when it answers without media.
     private(set) var seenTypes: [Int] = []
+    private(set) var contextParts: [SABRContextPart] = []
 
     var label: String {
         let kind = request.isInit ? "init" : "\(request.sequence)"
@@ -94,6 +95,8 @@ final class SABRSegmentCollector {
             finishIfWanted(part.payload)
         case .nextRequestPolicy:
             notePolicy(Protobuf.parse(part.payload))
+        case .sabrContextUpdate, .sabrContextSendingPolicy:
+            contextParts.append(SABRContextPart(type: part.type, payload: part.payload))
         default:
             handleDirective(part)
         }

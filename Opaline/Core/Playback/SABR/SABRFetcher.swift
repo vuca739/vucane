@@ -44,6 +44,7 @@ final class SABRFetcher {
         let number: Int
         let held: SABRBufferedRange?
         let cookie: Data?
+        let sabrContexts: SABRContextSnapshot
     }
 
     private let transport: HTTPTransport
@@ -57,6 +58,7 @@ final class SABRFetcher {
     private var lastSegment: [Int: SABRBufferedRange] = [:]
     private var lastRequestedMs: [Int: Int] = [:]
     private var playbackCookie: Data?
+    private let contextStore = SABRContextStore()
     private var backoffUntil = Date.distantPast
     private var requestNumber = 0
     private var stopped = false
@@ -193,7 +195,8 @@ final class SABRFetcher {
         }
         lastRequestedMs[itag] = request.timeMs
         return RequestState(
-            number: requestNumber, held: lastSegment[itag], cookie: playbackCookie
+            number: requestNumber, held: lastSegment[itag], cookie: playbackCookie,
+            sabrContexts: contextStore.snapshot()
         )
     }
 
@@ -214,7 +217,8 @@ final class SABRFetcher {
                     held: state.held,
                     isInit: request.isInit,
                     playerMs: request.timeMs,
-                    playbackCookie: state.cookie
+                    playbackCookie: state.cookie,
+                    sabrContexts: state.sabrContexts
                 ),
                 identity: identity
             ),
@@ -236,6 +240,7 @@ extension SABRFetcher {
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         apply(collector.policy)
+        contextStore.apply(collector.contextParts)
         if case .failure(let error) = result, !collector.isDone {
             completion(.failure(error))
             return
