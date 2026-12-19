@@ -1,13 +1,13 @@
 import Foundation
 
 /// Carries timing and retry state while a SABR segment is being completed.
-private struct SABRFinishContext {
+struct SABRFinishContext {
     let started: Date
     let protectionRetryCount: Int
 }
 
 extension SABRFetcher {
-    private func finish(
+    func finish(
         _ result: Result<HTTPResponse, Error>,
         collector: SABRSegmentCollector,
         context: SABRFinishContext,
