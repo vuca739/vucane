@@ -36,6 +36,12 @@ extension WatchViewController {
             name: .AVPlayerItemDidPlayToEndTime,
             object: item
         )
+        nc.addObserver(
+            self,
+            selector: #selector(playerItemPlaybackStalled(_:)),
+            name: .AVPlayerItemPlaybackStalled,
+            object: item
+        )
     }
 
     func stopObservingPlayerItem(
@@ -55,6 +61,11 @@ extension WatchViewController {
         nc.removeObserver(
             self,
             name: .AVPlayerItemDidPlayToEndTime,
+            object: item
+        )
+        nc.removeObserver(
+            self,
+            name: .AVPlayerItemPlaybackStalled,
             object: item
         )
         statusObservation?.invalidate()
@@ -187,6 +198,27 @@ extension WatchViewController {
         hasSeenPlaybackError = true
         if !isRecoveringPlayback {
             recoverPlayback()
+        }
+    }
+
+    @objc
+    func playerItemPlaybackStalled(_ note: Notification) {
+        guard let item = note.object as? AVPlayerItem else {
+            return
+        }
+        AppLog.player("player item stalled — waiting before recovery")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak item] in
+            guard let self,
+                  let item,
+                  self.videoPlayerView?.player?.currentItem === item,
+                  self.videoPlayerView?.player?.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+                  !self.isRecoveringPlayback,
+                  !self.hasSeenPlaybackError else {
+                return
+            }
+            self.hasSeenPlaybackError = true
+            AppLog.player("player stall persisted for 5s — refreshing playback source")
+            self.recoverPlayback()
         }
     }
 
