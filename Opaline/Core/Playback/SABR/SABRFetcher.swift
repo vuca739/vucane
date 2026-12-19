@@ -26,20 +26,15 @@ private struct SABRFinishContext {
 
 /// Fetches SABR media one segment at a time.
 ///
-/// This mirrors how googlevideo's own player adapter works, and it is the
-/// whole design: a player's request for a segment becomes one
-/// `VideoPlaybackAbrRequest`, the response is read until the segment it asked
-/// for is complete, and the rest of the response is dropped. There is no
-/// rolling buffer, no prefetch and no notion of the stream being "at" a
-/// position — the player's own buffering does that job, and every request
-/// states afresh where it wants bytes from.
+/// Each player segment request becomes one `VideoPlaybackAbrRequest`.
+/// The response is read until that segment is complete; the rest is dropped.
+/// Each request states its own playback position.
 ///
 /// What persists between requests is only what the server needs to keep the
 /// session coherent: the last segment seen per format, the playback cookie and
 /// the backoff it asked for.
 final class SABRFetcher {
-    /// What one request needs from the shared state, taken under a single
-    /// lock: its number, what is held of this format, and the cookie.
+    /// Request state is captured under one lock.
     private struct RequestState {
         let number: Int
         let held: SABRBufferedRange?
@@ -130,7 +125,8 @@ final class SABRFetcher {
     ) {
         let collector = SABRSegmentCollector(request: request)
         let started = Date()
-        transport.stream(httpRequest(for: request), cancellationToken: nil) { [weak self] chunk in
+        let request = httpRequest(for: request)
+        transport.stream(request, cancellationToken: nil) { [weak self] chunk in
             self?.consume(chunk, with: collector)
             // Stop the moment the segment is whole: the rest of the response is
             // the stream running on past what this request was about.

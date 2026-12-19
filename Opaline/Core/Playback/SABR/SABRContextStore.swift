@@ -87,7 +87,8 @@ final class SABRContextStore {
         if contexts[type] == nil {
             order.append(type)
         }
-        contexts[type] = Context(value: value, shouldSend: contexts[type]?.shouldSend ?? sendByDefault)
+        let shouldSend = contexts[type]?.shouldSend ?? sendByDefault
+        contexts[type] = Context(value: value, shouldSend: shouldSend)
     }
 
     private func applySendingPolicy(_ payload: Data) {
@@ -108,14 +109,18 @@ final class SABRContextStore {
                 }
             }
             for type in types {
-                if field == Field.discard {
-                    contexts.removeValue(forKey: type)
-                    order.removeAll { $0 == type }
-                } else if var context = contexts[type] {
-                    context.shouldSend = field == Field.start
-                    contexts[type] = context
-                }
+                applyPolicy(type: type, field: field)
             }
+        }
+    }
+
+    private func applyPolicy(type: Int, field: Int) {
+        if field == Field.discard {
+            contexts.removeValue(forKey: type)
+            order.removeAll { $0 == type }
+        } else if var context = contexts[type] {
+            context.shouldSend = field == Field.start
+            contexts[type] = context
         }
     }
 }
