@@ -262,7 +262,7 @@ final class SABRFetcher {
                 )
             }
             lock.lock()
-            guard !stopped else {
+            guard !self.stopped else {
                 lock.unlock()
                 completion(.failure(SABRError.stalled))
                 return
