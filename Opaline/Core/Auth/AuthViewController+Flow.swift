@@ -87,6 +87,7 @@ extension AuthViewController {
     /// The code, its copy button and the "paste it there" instruction only
     /// make sense together — hide them as one while there is no code.
     func showCodeControls(_ visible: Bool) {
+        codeLabel.isHidden = !visible
         copyButton.isHidden = !visible
         instructionLabel.isHidden = !visible
         openButton.isHidden = !visible
