@@ -165,7 +165,6 @@ final class SABRFetcher {
         collector.append(chunk)
     }
 
-
     private func apply(_ policy: SABRPolicy?) {
         guard let policy else {
             return
@@ -265,7 +264,7 @@ extension SABRFetcher {
         }
         let elapsed = Int(Date().timeIntervalSince(context.started) * 1_000)
         AppLog.hls(
-            "sabr \\(collector.label) -> \\(data.count)B of \\(collector.received)B in \\(elapsed)ms"
+            "sabr \(collector.label) -> \(data.count)B of \(collector.received)B in \(elapsed)ms"
         )
         completion(.success(data))
     }
@@ -275,13 +274,13 @@ extension SABRFetcher {
         retryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        AppLog.hls("sabr \\(collector.noMediaLine)")
+        AppLog.hls("sabr \(collector.noMediaLine)")
         guard collector.streamProtectionStatus == 2, retryCount == 0 else {
             completion(.failure(SABRError.stalled))
             return
         }
         let delayMs = max(collector.policy?.backoffMs ?? 0, 1_000)
-        AppLog.hls("sabr protection pending; retrying once in \\(delayMs)ms")
+        AppLog.hls("sabr protection pending; retrying once in \(delayMs)ms")
         DispatchQueue.global(qos: .userInitiated).asyncAfter(
             deadline: .now() + Double(delayMs) / 1_000
         ) { [weak self] in
@@ -292,5 +291,4 @@ extension SABRFetcher {
             )
         }
     }
-
 }
