@@ -18,7 +18,10 @@ extension HLSGenerator {
                 }
                 boxSize = Int64(bitPattern: extendedSize)
             }
-            guard boxSize >= 8 else { break }
+            guard boxSize >= 8,
+                  boxSize <= Int64(data.count - pos) else {
+                break
+            }
             if boxType == "sidx" {
                 let clamped = Int(
                     min(boxSize, Int64(data.count - pos))
@@ -82,28 +85,39 @@ extension HLSGenerator {
         ) else {
             return nil
         }
+        return parseSidxSegments(
+            data: data,
+            header: header,
+            boxEnd: boxEnd
+        )
+    }
+
+    private static func parseSidxSegments(
+        data: Data,
+        header: SidxHeader,
+        boxEnd: Int
+    ) -> [SidxSegment]? {
+        guard header.referenceCount <= (boxEnd - header.referencesStart) / 12 else {
+            return nil
+        }
         var segments: [SidxSegment] = []
         segments.reserveCapacity(header.referenceCount)
         var currentOffset: Int64 = 0
         var pos = header.referencesStart
         for _ in 0..<header.referenceCount {
-            guard pos + 12 <= boxEnd,
-                  let refWord = data.readBigUInt32(at: pos) else {
+            guard let refWord = data.readBigUInt32(at: pos),
+                  let subDur = data.readBigUInt32(at: pos + 4) else {
                 return nil
             }
             let refSize = Int64(refWord & 0x7FFF_FFFF)
-            pos += 4
-            guard let subDur = data.readBigUInt32(at: pos) else {
-                return nil
-            }
-            pos += 8
-            let dur = Double(subDur) / Double(header.timescale)
+            let duration = Double(subDur) / Double(header.timescale)
             segments.append(SidxSegment(
                 offset: currentOffset,
                 size: refSize,
-                duration: dur
+                duration: duration
             ))
             currentOffset += refSize
+            pos += 12
         }
         return segments.isEmpty ? nil : segments
     }
