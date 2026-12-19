@@ -26,6 +26,19 @@ final class VisitorIdentityProvider {
         cache = Self.loadCache()
     }
 
+    private static func loadCache() -> [String: CacheEntry] {
+        guard
+            let data = UserDefaults.standard.data(forKey: storageKey),
+            let decoded = try? JSONDecoder().decode(
+                [String: CacheEntry].self,
+                from: data
+            )
+        else {
+            return [:]
+        }
+        return decoded
+    }
+
     func fetchVisitorData(
         for client: PlaybackClient,
         completion: @escaping (String?) -> Void
@@ -239,16 +252,5 @@ final class VisitorIdentityProvider {
         UserDefaults.standard.set(data, forKey: Self.storageKey)
     }
 
-    private static func loadCache() -> [String: CacheEntry] {
-        guard
-            let data = UserDefaults.standard.data(forKey: storageKey),
-            let decoded = try? JSONDecoder().decode(
-                [String: CacheEntry].self,
-                from: data
-            )
-        else {
-            return [:]
-        }
-        return decoded
-    }
+
 }
