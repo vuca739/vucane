@@ -4,6 +4,13 @@ import Foundation
 // MARK: - Proxied media byte ranges
 
 extension HLSPlaylistLoader {
+    private struct RangeResponseContext {
+        let source: RangeSource
+        let range: (offset: Int64, end: Int64, length: Int64)
+        let data: Data?
+        let response: URLResponse?
+        let error: Error?
+    }
     func loadRangeRequest(
         _ request: AVAssetResourceLoadingRequest,
         source: RangeSource
@@ -32,11 +39,13 @@ extension HLSPlaylistLoader {
                 }
                 self.finishRangeRequest(
                     request,
-                    source: source,
-                    range: range,
-                    data: data,
-                    response: response,
-                    error: error
+                    context: RangeResponseContext(
+                        source: source,
+                        range: range,
+                        data: data,
+                        response: response,
+                        error: error
+                    )
                 )
             }
         }
@@ -88,15 +97,11 @@ extension HLSPlaylistLoader {
 
     private func finishRangeRequest(
         _ request: AVAssetResourceLoadingRequest,
-        source: RangeSource,
-        range: (offset: Int64, end: Int64, length: Int64),
-        data: Data?,
-        response: URLResponse?,
-        error: Error?
+        context: RangeResponseContext
     ) {
-        guard error == nil, let data,
-              let http = response as? HTTPURLResponse else {
-            request.finishLoading(with: error ?? rangeError(
+        guard context.error == nil, let data = context.data,
+              let http = context.response as? HTTPURLResponse else {
+            request.finishLoading(with: context.error ?? rangeError(
                 code: -2,
                 message: "Media range request returned no response"
             ))
@@ -106,11 +111,13 @@ extension HLSPlaylistLoader {
             failSABRError(request)
             return
         }
-        guard let bytes = acceptedRangeBytes(data, response: http, range: range) else {
-            failHTTPRange(request, statusCode: http.statusCode, range: range)
+        guard let bytes = acceptedRangeBytes(
+            data, response: http, range: context.range
+        ) else {
+            failHTTPRange(request, statusCode: http.statusCode, range: context.range)
             return
         }
-        fillMediaInformation(request, source: source)
+        fillMediaInformation(request, source: context.source)
         request.dataRequest?.respond(with: bytes)
         request.finishLoading()
     }
