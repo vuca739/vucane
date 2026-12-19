@@ -3,7 +3,7 @@ import Foundation
 extension VisitorIdentityProvider {
     static func loadCache() -> [String: CacheEntry] {
         guard
-            let data = UserDefaults.standard.data(forKey: storageKey),
+            let data = UserDefaults.standard.data(forKey: Self.storageKey),
             let decoded = try? JSONDecoder().decode(
                 [String: CacheEntry].self,
                 from: data
@@ -117,6 +117,6 @@ extension VisitorIdentityProvider {
         guard let data = try? JSONEncoder().encode(cache) else {
             return
         }
-        UserDefaults.standard.set(data, forKey: storageKey)
+        UserDefaults.standard.set(data, forKey: Self.storageKey)
     }
 }
