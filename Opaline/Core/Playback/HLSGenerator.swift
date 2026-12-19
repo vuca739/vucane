@@ -33,13 +33,14 @@ enum HLSGenerator {
     /// from it the moment the item turns ready.
     static func mediaPlaylist(
         url: URL,
+        resourceURI: String? = nil,
         initBytes: Int,
         dataStartOffset: Int64,
         segments: [SidxSegment],
         startAt: Double? = nil
     ) -> String {
         let maxDur = segments.map(\.duration).max() ?? 5
-        let urlStr = url.absoluteString
+        let urlStr = resourceURI ?? url.absoluteString
         var lines: [String] = []
         lines.append("#EXTM3U")
         lines.append("#EXT-X-VERSION:7")
