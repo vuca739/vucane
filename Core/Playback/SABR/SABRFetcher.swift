@@ -107,6 +107,10 @@ final class SABRFetcher {
         stopped = true
         let pending = Array(inFlight.values)
         inFlight.removeAll()
+        let reloadCompletions = (activeReload?.completions ?? [])
+            + queuedReloads.flatMap(\.completions)
+        activeReload = nil
+        queuedReloads.removeAll()
         lock.unlock()
         // Cancel network tasks and release any local-server request waiting
         // for a segment. URLSession cancellation itself intentionally
@@ -115,6 +119,7 @@ final class SABRFetcher {
             request.cancellation.cancel()
             request.completion(.failure(SABRError.stalled))
         }
+        reloadCompletions.forEach { $0(.failure(SABRError.stalled)) }
     }
 
     /// Coalesces identical part-46 directives, while serializing different
