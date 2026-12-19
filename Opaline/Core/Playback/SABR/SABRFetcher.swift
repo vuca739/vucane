@@ -38,6 +38,7 @@ final class SABRFetcher {
 
     private let transport: HTTPTransport
     let url: URL
+    private var redirectedURL: URL?
     let ustreamerConfig: Data
     let identity: SABRIdentity
 
@@ -76,12 +77,13 @@ final class SABRFetcher {
         _ request: SABRSegmentRequest,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        fetch(request, protectionRetryCount: 0, completion: completion)
+        fetch(request, protectionRetryCount: 0, redirectCount: 0, completion: completion)
     }
 
     func fetch(
         _ request: SABRSegmentRequest,
         protectionRetryCount: Int,
+        redirectCount: Int = 0,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         lock.lock()
@@ -100,6 +102,7 @@ final class SABRFetcher {
                     self?.fetch(
                         request,
                         protectionRetryCount: protectionRetryCount,
+                        redirectCount: redirectCount,
                         completion: completion
                     )
                 }
@@ -108,6 +111,7 @@ final class SABRFetcher {
         send(
             request,
             protectionRetryCount: protectionRetryCount,
+            redirectCount: redirectCount,
             completion: completion
         )
     }
@@ -115,6 +119,7 @@ final class SABRFetcher {
     private func send(
         _ request: SABRSegmentRequest,
         protectionRetryCount: Int,
+        redirectCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         let collector = SABRSegmentCollector(request: request)
@@ -131,7 +136,8 @@ final class SABRFetcher {
                 collector: collector,
                 context: SABRFinishContext(
                     started: started,
-                    protectionRetryCount: protectionRetryCount
+                    protectionRetryCount: protectionRetryCount,
+                    redirectCount: redirectCount
                 ),
                 completion: completion
             )
@@ -194,6 +200,9 @@ final class SABRFetcher {
 
     private func httpRequest(for request: SABRSegmentRequest) -> HTTPRequest {
         let state = stateFor(request)
+        lock.lock()
+        let requestURL = redirectedURL ?? url
+        lock.unlock()
         var headers = identity.client.streamHeaders(visitorData: identity.visitorData)
         headers[HTTPHeader.contentType] = "application/x-protobuf"
         return HTTPRequest(
