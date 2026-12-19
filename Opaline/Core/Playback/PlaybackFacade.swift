@@ -203,7 +203,7 @@ extension PlaybackFacade {
         return true
     }
 
-    private func handlePrepared(
+    func handlePrepared(
         _ result: Result<PreparedPlayback, Error>,
         cancellation: CancellationToken
     ) {
