@@ -68,6 +68,11 @@ final class SABRFetcher {
 
     private var activeReload: ReloadBatch?
     private var queuedReloads: [ReloadBatch] = []
+    private struct InFlightRequest {
+        let cancellation: CancellationToken
+        let completion: (Result<Data, Error>) -> Void
+    }
+    private var inFlight: [UUID: InFlightRequest] = [:]
 
     init(
         transport: HTTPTransport,
@@ -95,8 +100,21 @@ final class SABRFetcher {
 
     func stop() {
         lock.lock()
+        guard !stopped else {
+            lock.unlock()
+            return
+        }
         stopped = true
+        let pending = Array(inFlight.values)
+        inFlight.removeAll()
         lock.unlock()
+        // Cancel network tasks and release any local-server request waiting
+        // for a segment. URLSession cancellation itself intentionally
+        // suppresses its completion callback.
+        for request in pending {
+            request.cancellation.cancel()
+            request.completion(.failure(SABRError.stalled))
+        }
     }
 
     /// Coalesces identical part-46 directives, while serializing different
@@ -246,13 +264,28 @@ final class SABRFetcher {
         let collector = SABRSegmentCollector(request: request, expectedVideoId: expectedVideoId)
         let started = Date()
         let requestState = httpRequest(for: request)
-        transport.stream(requestState.request, cancellationToken: nil) { [weak self] chunk in
-            self?.consume(chunk, with: collector)
-            // Stop the moment the segment is whole: the rest of the response is
-            // the stream running on past what this request was about.
-            return !collector.isDone
+        let requestID = UUID()
+        let cancellation = CancellationToken()
+        lock.lock()
+        guard !stopped else {
+            lock.unlock()
+            completion(.failure(SABRError.stalled))
+            return
+        }
+        inFlight[requestID] = InFlightRequest(
+            cancellation: cancellation,
+            completion: completion
+        )
+        lock.unlock()
+
+        transport.stream(requestState.request, cancellationToken: cancellation) { [weak self] chunk in
+            guard let self else { return false }
+            self.consume(chunk, with: collector)
+            // Stop when the requested segment is whole or its session ends.
+            return !collector.isDone && !self.isStopped
         } completion: { [weak self] result in
-            self?.finish(
+            guard let self, self.takeInFlight(requestID) else { return }
+            self.finish(
                 result,
                 collector: collector,
                 context: SABRFinishContext(
@@ -265,6 +298,12 @@ final class SABRFetcher {
                 completion: completion
             )
         }
+    }
+
+    private func takeInFlight(_ id: UUID) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return inFlight.removeValue(forKey: id) != nil
     }
 
     /// A refusal never reaches the SABR protocol: googlevideo rejected the URL
