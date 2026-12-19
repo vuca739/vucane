@@ -6,7 +6,7 @@ extension OAuthClient {
     /// Google Sign-In retains its refresh state in its own Keychain entries.
     func saveGoogleSignIn(_ user: GIDGoogleUser) {
         let expiry = user.accessToken.expirationDate
-            ?? Date().addingTimeInterval(3600)
+            ?? Date().addingTimeInterval(3_600)
         let value = OAuthTokens(
             accessToken: user.accessToken.tokenString,
             refreshToken: user.refreshToken.tokenString,
@@ -38,5 +38,4 @@ extension OAuthClient {
             }
         }
     }
-
 }
