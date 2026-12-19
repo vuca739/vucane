@@ -177,12 +177,11 @@ extension PlaybackFacade {
             return false
         }
         AppLog.player("recovery attempt \(recoveryAttempts)")
-        // Morphe-style fallback: a SABR response with no media is not a
-        // transient URL expiry. Retrying the same SABR client repeats the
-        // empty response, so move directly to the next configured source.
-        if advanceToNextSource, let chain = activeChain {
-            context?.updateStatusLabel("player.status.refreshing".localized)
-            advanceChain(chain, videoId: videoId, cancellationToken: cancellationToken)
+        if advanceToNextSource,
+           advanceToNextSourceFallback(
+               videoId: videoId,
+               cancellationToken: cancellationToken
+           ) {
             return true
         }
         // Once for a URL that simply expired; the second time the step itself
@@ -195,6 +194,19 @@ extension PlaybackFacade {
                 statusKey: "player.status.refreshing"
             )
             return true
+        }
+        context?.updateStatusLabel("player.status.refreshing".localized)
+        advanceChain(chain, videoId: videoId, cancellationToken: cancellationToken)
+        return true
+    }
+
+    /// SABR empty-media responses should move to the next configured source.
+    private func advanceToNextSourceFallback(
+        videoId: String,
+        cancellationToken: CancellationToken
+    ) -> Bool {
+        guard let chain = activeChain else {
+            return false
         }
         context?.updateStatusLabel("player.status.refreshing".localized)
         advanceChain(chain, videoId: videoId, cancellationToken: cancellationToken)
