@@ -11,7 +11,7 @@ extension OAuthClient {
             accessToken: user.accessToken.tokenString,
             refreshToken: user.refreshToken.tokenString,
             expiryDate: expiry,
-            clientId: "693116293901-rb379ujc7k818n4c4fqae4jkqtame205.apps.googleusercontent.com",
+            clientId: Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String ?? "",
             clientSecret: "",
             usesGoogleSignIn: true
         )
@@ -20,4 +20,23 @@ extension OAuthClient {
         saveToKeychain(value)
         AppLog.auth("native Google sign-in token saved")
     }
+    func refreshGoogleSignIn(
+        completion: @escaping (Result<String, Error>) -> Void
+    ) {
+        GIDSignIn.sharedInstance.restorePreviousSignIn { [weak self] user, error in
+            guard let self, let user, error == nil else {
+                completion(.failure(error ?? APIError.unauthorized))
+                return
+            }
+            user.refreshTokensIfNeeded { refreshedUser, refreshError in
+                guard let refreshedUser, refreshError == nil else {
+                    completion(.failure(refreshError ?? APIError.unauthorized))
+                    return
+                }
+                self.saveGoogleSignIn(refreshedUser)
+                completion(.success(refreshedUser.accessToken.tokenString))
+            }
+        }
+    }
+
 }
