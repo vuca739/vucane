@@ -1,4 +1,5 @@
 import AVFoundation
+import Foundation
 
 // MARK: - AVAssetResourceLoaderDelegate
 
@@ -8,11 +9,40 @@ final class HLSPlaylistLoader: NSObject,
         label: "com.ytvlite.hls-loader"
     )
 
+    struct RangeSource {
+        let url: URL
+        let headers: [String: String]
+        let contentLength: Int64
+    }
+
+    var rangeSources: [String: RangeSource] = [:]
+    var rangeTasks: [ObjectIdentifier: URLSessionDataTask] = [:]
+    lazy var rangeSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        return URLSession(configuration: configuration)
+    }()
+
     private var playlists: [String: Data] = [:]
 
     /// Register playlist content for a given path.
     func register(path: String, content: String) {
         playlists[path] = Data(content.utf8)
+    }
+
+    /// Register a media URL behind a custom HLS resource-loader URI.
+    func registerRangeSource(
+        path: String,
+        url: URL,
+        headers: [String: String],
+        contentLength: Int64
+    ) {
+        rangeSources[path] = RangeSource(
+            url: url,
+            headers: headers,
+            contentLength: contentLength
+        )
     }
 
     func resourceLoader(
@@ -28,6 +58,9 @@ final class HLSPlaylistLoader: NSObject,
             let sch = url.scheme ?? "nil"
             AppLog.hls("non-custom scheme: \(sch)")
             return false
+        }
+        if let host = url.host, let source = rangeSources[host] {
+            return loadRangeRequest(request, source: source)
         }
         guard let key = resolvePlaylistKey(from: url) else {
             logUnknownPath(url)
@@ -46,6 +79,13 @@ final class HLSPlaylistLoader: NSObject,
         fillLoadingRequest(request, with: data)
         request.finishLoading()
         return true
+    }
+
+    func resourceLoader(
+        _ resourceLoader: AVAssetResourceLoader,
+        didCancel loadingRequest: AVAssetResourceLoadingRequest
+    ) {
+        cancelRangeRequest(loadingRequest)
     }
 
     // MARK: - Private Helpers
@@ -107,43 +147,5 @@ final class HLSPlaylistLoader: NSObject,
             return dataCount - offset
         }
         return min(dataReq.requestedLength, dataCount - offset)
-    }
-}
-
-// MARK: - Data Big-Endian Helpers
-
-// Offsets below are relative to the start of the data, and `Data` is not
-// always indexed from zero — a slice keeps its parent's indices. Every access
-// therefore goes through `startIndex`.
-extension Data {
-    func byte(at offset: Int) -> UInt8 {
-        self[startIndex + offset]
-    }
-
-    func readBigUInt32(at offset: Int) -> UInt32 {
-        guard offset >= 0, offset + 4 <= count else {
-            return 0
-        }
-        return UInt32(byte(at: offset)) << 24
-            | UInt32(byte(at: offset + 1)) << 16
-            | UInt32(byte(at: offset + 2)) << 8
-            | UInt32(byte(at: offset + 3))
-    }
-
-    func readBigUInt64(at offset: Int) -> UInt64 {
-        guard offset >= 0, offset + 8 <= count else {
-            return 0
-        }
-        return (0..<8).reduce(UInt64(0)) { value, index in
-            value << 8 | UInt64(byte(at: offset + index))
-        }
-    }
-
-    func readFourCC(at offset: Int) -> String {
-        guard offset >= 0, offset + 4 <= count else {
-            return ""
-        }
-        let base = startIndex + offset
-        return String(bytes: self[base..<(base + 4)], encoding: .ascii) ?? ""
     }
 }
