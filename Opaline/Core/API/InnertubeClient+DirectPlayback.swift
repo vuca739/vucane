@@ -1,5 +1,15 @@
 import Foundation
 
+private struct DirectPlaybackRequest {
+    let videoId: String
+    let client: PlaybackClient
+    let token: String
+    let poToken: String?
+    let visitorData: String?
+    let signatureTimestamp: Int?
+    let cancellationToken: CancellationToken?
+}
+
 extension InnertubeClient {
     func executeDirectPlayback(
         videoId: String,
@@ -11,55 +21,52 @@ extension InnertubeClient {
         cancellationToken: CancellationToken? = nil,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
-        performDirectPlaybackRequest(
+        let request = DirectPlaybackRequest(
             videoId: videoId,
             client: client,
             token: token,
             poToken: poToken,
             visitorData: visitorData,
             signatureTimestamp: signatureTimestamp,
-            cancellationToken: cancellationToken,
-            completion: completion
+            cancellationToken: cancellationToken
         )
+        performDirectPlaybackRequest(request, completion: completion)
     }
 
     private func performDirectPlaybackRequest(
-        videoId: String,
-        client: PlaybackClient,
-        token: String,
-        poToken: String?,
-        visitorData: String?,
-        signatureTimestamp: Int?,
-        cancellationToken: CancellationToken?,
+        _ request: DirectPlaybackRequest,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
         let body = buildDirectPlaybackBody(
-            videoId: videoId,
-            client: client,
-            poToken: poToken,
-            signatureTimestamp: signatureTimestamp
+            videoId: request.videoId,
+            client: request.client,
+            poToken: request.poToken,
+            signatureTimestamp: request.signatureTimestamp
         )
-        let headers = client.apiHeaders(token: token, visitorData: visitorData)
-        let playerURL = "\(baseURL)\(client.playerURL)"
+        let headers = request.client.apiHeaders(
+            token: request.token,
+            visitorData: request.visitorData
+        )
+        let playerURL = "\(baseURL)\(request.client.playerURL)"
         var hitBotCheck = false
         execute(
             urlString: playerURL,
             body: body,
             headers: headers,
-            cancellationToken: cancellationToken,
-            sendsCookies: client.sendsCookies,
+            cancellationToken: request.cancellationToken,
+            sendsCookies: request.client.sendsCookies,
             isPlayback: true,
-            logTag: "directPlayback(\(client.name))"
+            logTag: "directPlayback(\(request.client.name))"
         ) { json -> DirectPlaybackInfo? in
             Self.parseDirectPlayback(
                 json: json,
-                videoId: videoId,
-                client: client
+                videoId: request.videoId,
+                client: request.client
             ) { hitBotCheck = true }
         } completion: { result in
             self.completeDirectPlayback(
                 result,
-                visitorData: visitorData,
+                visitorData: request.visitorData,
                 hitBotCheck: hitBotCheck,
                 completion: completion
             )
@@ -81,7 +88,6 @@ extension InnertubeClient {
             completion(result)
         }
     }
-
 }
 
 private extension InnertubeClient {
