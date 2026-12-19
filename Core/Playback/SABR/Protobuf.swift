@@ -61,10 +61,10 @@ enum Protobuf {
             guard let (key, afterKey) = readVarint(data, offset),
                   key >> 3 > 0,
                   key >> 3 <= UInt64(Int.max) else {
-                break
+                return [:]
             }
             guard let (value, next) = readValue(data, afterKey, wire: Int(key & 7)) else {
-                break
+                return [:]
             }
             fields[Int(key >> 3), default: []].append(value)
             offset = next
