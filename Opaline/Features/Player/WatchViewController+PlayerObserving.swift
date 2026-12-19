@@ -254,8 +254,15 @@ extension WatchViewController {
         ) {
             hasSeenPlaybackError = true
             if !isRecoveringPlayback {
-                AppLog.player("stream error detected — refreshing playback source")
-                recoverPlayback()
+                let isSABRHTTP404 = sourceName.lowercased().contains("sabr")
+                    && (last.errorStatusCode == 404
+                        || comment.localizedCaseInsensitiveContains("HTTP 404"))
+                AppLog.player(
+                    isSABRHTTP404
+                        ? "SABR returned no media — advancing to fallback source"
+                        : "stream error detected — refreshing playback source"
+                )
+                recoverPlayback(advanceToNextSource: isSABRHTTP404)
             }
         }
     }
