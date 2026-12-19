@@ -28,12 +28,12 @@ final class PlaybackResponseCache {
     static func key(
         videoId: String,
         client: PlaybackClient,
-        poToken: Data?
+        poToken: String?
     ) -> AnyHashable {
         AnyHashable(Key(
             videoId: videoId,
             clientName: client.name,
-            poToken: poToken?.base64EncodedString() ?? "",
+            poToken: poToken ?? "",
             identityGeneration: InnertubeSession.identityGeneration
         ))
     }
