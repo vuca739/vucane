@@ -271,6 +271,7 @@ final class SABRDelivery: StreamDelivery {
     /// session left running keeps fetching the video that was closed.
     deinit {
         server?.stop()
+        fetcher?.stop()
         route?.fetcher.stop()
     }
 }
