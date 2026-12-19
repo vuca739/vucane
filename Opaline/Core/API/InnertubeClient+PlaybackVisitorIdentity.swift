@@ -109,8 +109,7 @@ extension InnertubeClient {
         VisitorIdentityProvider.shared.fetchVisitorData(
             for: request.client,
             authorization: request.token.isEmpty ? nil : request.token
-        ) {
-            [weak self] visitorData in
+        ) { [weak self] visitorData in
             guard let self, request.cancellationToken?.isCancelled != true else {
                 return
             }
