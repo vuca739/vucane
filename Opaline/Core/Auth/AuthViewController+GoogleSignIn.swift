@@ -41,7 +41,9 @@ extension AuthViewController {
             return
         }
         user.refreshTokensIfNeeded { [weak self] refreshedUser, refreshError in
-            guard let self else { return }
+            guard let self else {
+                return
+            }
             guard let refreshedUser, refreshError == nil else {
                 self.finishGoogleSignIn(
                     refreshError?.localizedDescription
