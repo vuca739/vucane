@@ -164,7 +164,7 @@ extension InnertubeVideoSource {
         guard attempt < VisitorIdentityRetryPolicy.maxAttempts else {
             AppLog.player(
                 "VISIONOS pcm2=yes persisted after "
-                    + "\\(VisitorIdentityRetryPolicy.maxAttempts) visitor IDs; "
+                    + "\(VisitorIdentityRetryPolicy.maxAttempts) visitor IDs; "
                     + "skipping this client"
             )
             completion(.failure(VisitorIdentityRetryPolicy.attestationError))
@@ -172,7 +172,7 @@ extension InnertubeVideoSource {
         }
         AppLog.player(
             "VISIONOS pcm2=yes — refreshing visitor identity "
-                + "\\(attempt + 1)/\\(VisitorIdentityRetryPolicy.maxAttempts)"
+                + "\(attempt + 1)/\(VisitorIdentityRetryPolicy.maxAttempts)"
         )
         VisitorIdentityProvider.shared.discardVisitorData(for: client)
         InnertubeSession.invalidateVisitorIdentity(
