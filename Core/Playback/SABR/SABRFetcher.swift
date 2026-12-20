@@ -108,6 +108,12 @@ final class SABRFetcher {
     /// Requests already in flight retain the ID they captured in RequestState.
     func updateWebsiteSessionID(_ sessionID: UUID?) {
         lock.lock()
+        if websiteSessionID != sessionID {
+            // A replacement page starts a new protection-status lifecycle.
+            // Do not carry the old page's status or ad wait into its session.
+            lastStreamProtectionStatus = nil
+            adsInSession = false
+        }
         websiteSessionID = sessionID
         lock.unlock()
     }
