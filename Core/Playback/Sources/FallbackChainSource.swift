@@ -50,6 +50,9 @@ final class FallbackChainSource: VideoSource {
             VisitorIdentityProvider.shared.clearPendingBotCheck(
                 playbackID: currentPlaybackID
             )
+            InnertubeVideoSource.resetVisitorIdentityAttempts(
+                for: currentPlaybackID
+            )
             currentCancellationToken?.cancel()
         }
         let operationToken = cancellation ?? CancellationToken()
@@ -140,6 +143,9 @@ final class FallbackChainSource: VideoSource {
         if let currentPlaybackID {
             VisitorIdentityProvider.shared.clearPendingBotCheck(
                 playbackID: currentPlaybackID
+            )
+            InnertubeVideoSource.resetVisitorIdentityAttempts(
+                for: currentPlaybackID
             )
         }
         currentCancellationToken?.cancel()
