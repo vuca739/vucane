@@ -7,8 +7,16 @@ extension InnertubeClient {
         json: [String: Any],
         videoId: String,
         client: PlaybackClient,
-        onBotCheck: (String?) -> Void
+        onVisitorData: (String?) -> Void,
+        onBotCheck: () -> Void
     ) -> DirectPlaybackInfo? {
+        // Morphe updates visitor identity before inspecting playability status.
+        // This matters when LOGIN_REQUIRED itself carries a replacement ID.
+        let responseVisitorData = (json["responseContext"] as? [String: Any])?[
+            "visitorData"
+        ] as? String
+        onVisitorData(responseVisitorData)
+
         guard let info = parseDirectPlaybackInfo(json) else {
             logDirectPlaybackError(
                 json: json,
@@ -23,14 +31,7 @@ extension InnertubeClient {
                     reason: "player LOGIN_REQUIRED",
                     discardClientCaches: false
                 )
-                let responseVisitorData = (json["responseContext"] as? [String: Any])?[
-                    "visitorData"
-                ] as? String
-                // Morphe updates responseContext.visitorData before inspecting
-                // playabilityStatus. YouTube may already have issued a new
-                // identity with LOGIN_REQUIRED; retaining it avoids needlessly
-                // deleting or re-fetching that fresh value.
-                onBotCheck(responseVisitorData)
+                onBotCheck()
             }
             return nil
         }
