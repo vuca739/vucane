@@ -142,7 +142,10 @@ extension HLSPlaybackBuilder {
             return false
         }
         if response.statusCode == 206 {
-            guard let value = response.value(forHTTPHeaderField: "Content-Range") else {
+            guard let value = response.allHeaderFields.first(where: {
+                ($0.key as? String)?.caseInsensitiveCompare("Content-Range")
+                    == .orderedSame
+            })?.value as? String else {
                 return false
             }
             let parts = value.split(separator: "/", omittingEmptySubsequences: false)
