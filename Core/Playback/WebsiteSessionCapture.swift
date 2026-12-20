@@ -52,7 +52,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     private override init() { super.init() }
 
-    func start(videoId: String) { fetch(videoId: videoId) }
+    func start(videoId: String) { fetch(videoId: videoId) { _ in } }
 
     /// Starts BotGuard before the first playback, as the official website does.
     func warmUp() { start(videoId: "jNQXAC9IVRw") }
@@ -248,9 +248,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
               let clientVersion = payload["clientVersion"] as? String,
               !clientVersion.isEmpty else { return }
 
+        let captureGeneration = generation
         webView?.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
             DispatchQueue.main.async {
-            guard let self, self.activeVideoID == videoId else { return }
+            guard let self, self.generation == captureGeneration,
+                  self.activeVideoID == videoId else { return }
             let cookieHeader = cookies
                 .filter {
                     let domain = $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
@@ -267,7 +269,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             self.cache[videoId] = CachedSession(value: session, created: Date())
             self.cacheLock.unlock()
             AppLog.player("website session captured: " + videoId + ", token " + String(poToken.count) + "B, clientInfo " + String(clientInfo.count) + "B")
-            self.finish(.success(session), generation: self.generation)
+            self.finish(.success(session), generation: captureGeneration)
             }
         }
     }
