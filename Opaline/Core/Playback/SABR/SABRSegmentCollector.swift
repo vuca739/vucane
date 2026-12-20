@@ -136,11 +136,36 @@ final class SABRSegmentCollector {
         case .sabrError:
             handleSABRError(part.payload)
         case .reloadPlayerResponse:
-            failure = SABRError.server("player response expired")
-            isDone = true
+            noteReloadPlayerResponse(part.payload)
         default:
             break
         }
+    }
+
+    private func noteReloadPlayerResponse(_ payload: Data) {
+        let response = Protobuf.parse(payload)
+        let token: String? = response.data(1).flatMap { paramsOrContext in
+            let first = Protobuf.parse(paramsOrContext)
+            if let direct = first.string(1), Self.validReloadToken(direct) {
+                return direct
+            }
+            guard let nested = first.data(1) else { return nil }
+            return Protobuf.parse(nested).string(1)
+        }
+        guard let token, Self.validReloadToken(token) else {
+            failure = SABRError.server("malformed SABR reload-player-response")
+            isDone = true
+            return
+        }
+        reloadPlaybackToken = token
+        isDone = true
+        AppLog.hls("sabr requested player response reload")
+    }
+
+    private static func validReloadToken(_ token: String) -> Bool {
+        !token.isEmpty && token.utf8.count <= 4_096
+            && token.rangeOfCharacter(from: .controlCharacters) == nil
+            && token.rangeOfCharacter(from: .whitespacesAndNewlines) == nil
     }
 
     private func noteSeek(_ payload: Data) {
