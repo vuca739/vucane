@@ -68,6 +68,9 @@ final class SABRFetcher {
     private var requestTimeout: TimeInterval = 20
     private var stopped = false
     private var sessionGeneration = 0
+    /// Morphe tracks protection status across audio/video responses for one stream.
+    private var lastStreamProtectionStatus: Int?
+    private var adsInSession = false
     private struct ReloadBatch {
         let id: UUID
         let token: String
@@ -427,6 +430,12 @@ final class SABRFetcher {
             return false
         }
         if let policy {
+            // Morphe treats a positive pre-status backoff as the server waiting
+            // for ads in this website session, rather than a normal segment delay.
+            if policy.backoffMs > 0, lastStreamProtectionStatus == nil, !adsInSession {
+                adsInSession = true
+                AppLog.hls("sabr website session: server is waiting for session ads")
+            }
             if let cookie = policy.playbackCookie {
                 playbackCookie = cookie
             }
@@ -441,6 +450,22 @@ final class SABRFetcher {
         }
         contextStore.apply(contextParts)
         return true
+    }
+
+    /// Records the first protection status across both media tracks.
+    /// Returns true only when this is the first status and it is pending.
+    func recordStreamProtectionStatus(
+        _ status: Int,
+        sessionGeneration expectedGeneration: Int
+    ) -> (isInitialPending: Bool, accepted: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !stopped, sessionGeneration == expectedGeneration else {
+            return (false, false)
+        }
+        let isInitialPending = lastStreamProtectionStatus == nil && status == 2
+        lastStreamProtectionStatus = status
+        return (isInitialPending, true)
     }
 
     func recordDeliveredRange(
