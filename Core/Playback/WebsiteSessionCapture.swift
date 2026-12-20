@@ -138,10 +138,9 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         view.navigationDelegate = self
         view.alpha = 0.01
         view.isUserInteractionEnabled = false
-        if let hostWindow = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .flatMap({ $0.windows })
-            .first(where: { $0.isKeyWindow }) {
+        let hostWindow = (UIApplication.shared.delegate as? AppDelegate)?.window
+            ?? UIApplication.shared.keyWindow
+        if let hostWindow {
             hostWindow.addSubview(view)
         } else {
             AppLog.player("website session: no key window available to attach MWEB page")
