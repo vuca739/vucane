@@ -100,9 +100,22 @@ extension HLSGenerator {
         ) else {
             return nil
         }
+        // first_offset is measured from the end of the SIDX box, while the
+        // generated playlist's base is the end of the complete HTTP index
+        // range. Account for any trailing bytes after the box.
+        let trailingBytes = Int64(data.count - boxEnd)
+        guard header.firstOffset >= trailingBytes else {
+            return nil
+        }
+        let adjustedHeader = SidxHeader(
+            timescale: header.timescale,
+            referenceCount: header.referenceCount,
+            firstOffset: header.firstOffset - trailingBytes,
+            referencesStart: header.referencesStart
+        )
         return parseSidxSegments(
             data: data,
-            header: header,
+            header: adjustedHeader,
             boxEnd: boxEnd
         )
     }
