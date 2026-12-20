@@ -6,6 +6,7 @@ struct SABRFinishContext {
     let protectionRetryCount: Int
     let redirectCount: Int
     let reloadRetryCount: Int
+    let websiteSessionID: UUID?
     let sessionGeneration: Int
 }
 
@@ -30,6 +31,7 @@ extension SABRFetcher {
                 token,
                 request: collector.request,
                 retryCount: context.reloadRetryCount,
+                websiteSessionID: context.websiteSessionID,
                 completion: completion
             )
             return
@@ -41,6 +43,7 @@ extension SABRFetcher {
                 "",
                 request: collector.request,
                 retryCount: context.reloadRetryCount,
+                websiteSessionID: context.websiteSessionID,
                 completion: completion
             )
             return
@@ -63,13 +66,13 @@ extension SABRFetcher {
             return
         }
         if let status = collector.streamProtectionStatus {
-            streamProtectionStatusHandler?(status)
+            streamProtectionStatusHandler?(context.websiteSessionID, status)
         }
         if followRedirectIfNeeded(collector, context: context, completion: completion) {
             return
         }
         if let failure = collector.failure {
-            sessionFailureHandler?()
+            sessionFailureHandler?(context.websiteSessionID)
             completion(.failure(failure))
             return
         }
@@ -79,6 +82,7 @@ extension SABRFetcher {
                 SABRFetcher.attestationRefreshToken,
                 request: collector.request,
                 retryCount: context.reloadRetryCount,
+                websiteSessionID: context.websiteSessionID,
                 completion: completion
             )
             return
@@ -88,6 +92,7 @@ extension SABRFetcher {
                 collector,
                 retryCount: context.protectionRetryCount,
                 reloadRetryCount: context.reloadRetryCount,
+                websiteSessionID: context.websiteSessionID,
                 completion: completion
             )
             return
@@ -119,6 +124,7 @@ extension SABRFetcher {
         _ token: String,
         request: SABRSegmentRequest,
         retryCount: Int,
+        websiteSessionID: UUID?,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         guard !isStopped, retryCount < 4, let reloadHandler else {
@@ -126,14 +132,14 @@ extension SABRFetcher {
                 // The MWEB page has exhausted its ad-rule variants (or is
                 // unavailable). Retire its cached session so the next playback
                 // starts from a clean website page instead of looping on it.
-                sessionFailureHandler?()
+                sessionFailureHandler?(websiteSessionID)
             }
             completion(.failure(SABRError.server(
                 "SABR playback-session retry limit reached or unavailable"
             )))
             return
         }
-        AppLog.hls("sabr: refreshing player response (\(retryCount + 1)/2)")
+        AppLog.hls("sabr: refreshing player response (\(retryCount + 1)/4)")
         reloadSession(token: token) { [weak self] result in
             guard let self else {
                 completion(.failure(SABRError.stalled))
@@ -148,7 +154,7 @@ extension SABRFetcher {
                 if token == SABRFetcher.adRuleRetryToken {
                     // No more usable MWEB ad rules: discard the rejected page
                     // and its cached session before another playback attempt.
-                    self.sessionFailureHandler?()
+                    self.sessionFailureHandler?(websiteSessionID)
                 }
                 completion(.failure(error))
             case .success:
@@ -218,13 +224,14 @@ extension SABRFetcher {
         _ collector: SABRSegmentCollector,
         retryCount: Int,
         reloadRetryCount: Int,
+        websiteSessionID: UUID?,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         AppLog.hls("sabr \(collector.noMediaLine)")
         guard collector.streamProtectionStatus == 2 else {
             // A response without media and without an attestation-pending status
             // is not a reusable website session. Retire it before the next play.
-            sessionFailureHandler?()
+            sessionFailureHandler?(websiteSessionID)
             completion(.failure(SABRError.server("no media returned")))
             return
         }
@@ -247,6 +254,7 @@ extension SABRFetcher {
             SABRFetcher.adRuleRetryToken,
             request: collector.request,
             retryCount: reloadRetryCount,
+            websiteSessionID: websiteSessionID,
             completion: completion
         )
     }

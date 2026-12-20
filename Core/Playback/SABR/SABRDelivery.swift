@@ -210,9 +210,10 @@ final class SABRDelivery: StreamDelivery {
             transport: transport,
             url: url,
             ustreamerConfig: config,
-            identity: identity
+            identity: identity,
+            websiteSessionID: websiteSession?.sessionID
         )
-        fetcher.reloadHandler = { [weak self] token, done in
+        fetcher.reloadHandler = { [weak self, weak fetcher] token, done in
             guard let self, let reload = self.reloadPlayback else {
                 done(.failure(SABRError.server("SABR requested player reload but no reload handler is available")))
                 return
@@ -240,6 +241,7 @@ final class SABRDelivery: StreamDelivery {
                             ?? self.identity.streamHeadersOverride
                     )
                     self.websiteSession = session
+                    fetcher?.updateWebsiteSessionID(session?.sessionID)
                     let signed = session == nil
                         ? Self.televisionParams(self.client.directURL(baseURL: url, poToken: nil), cpn: self.nonce)
                         : url
@@ -255,14 +257,14 @@ final class SABRDelivery: StreamDelivery {
         }
         fetcher.expectedVideoId = videoId
         if let videoId {
-            fetcher.streamProtectionStatusHandler = { [weak self] status in
-                guard let sessionID = self?.websiteSession?.sessionID else { return }
+            fetcher.streamProtectionStatusHandler = { sessionID, status in
+                guard let sessionID else { return }
                 WebsiteSessionCapture.shared.noteStreamProtectionStatus(
                     videoId: videoId, sessionID: sessionID, status: status
                 )
             }
-            fetcher.sessionFailureHandler = { [weak self] in
-                guard let sessionID = self?.websiteSession?.sessionID else { return }
+            fetcher.sessionFailureHandler = { sessionID in
+                guard let sessionID else { return }
                 WebsiteSessionCapture.shared.invalidate(videoId: videoId, sessionID: sessionID)
             }
         }

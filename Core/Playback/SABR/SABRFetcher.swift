@@ -38,6 +38,7 @@ final class SABRFetcher {
         let ustreamerConfig: Data
         let requestURL: URL
         let identity: SABRIdentity
+        let websiteSessionID: UUID?
         let sessionGeneration: Int
     }
 
@@ -47,10 +48,10 @@ final class SABRFetcher {
     var ustreamerConfig: Data
     var reloadHandler: ((String, @escaping (Result<(URL, Data, SABRIdentity), Error>) -> Void) -> Void)?
     var expectedVideoId: String?
-    /// Called when the server explicitly rejects a captured session's media.
-    var sessionFailureHandler: (() -> Void)?
-    /// Reports YouTube's stream-protection state for the captured website session.
-    var streamProtectionStatusHandler: ((Int) -> Void)?
+    /// Callbacks carry the website-session identity captured when each request started.
+    var sessionFailureHandler: ((UUID?) -> Void)?
+    var streamProtectionStatusHandler: ((UUID?, Int) -> Void)?
+    private var websiteSessionID: UUID?
     private var identity: SABRIdentity
     static let attestationRefreshToken = "__opaline_refresh_attestation__"
     static let adRuleRetryToken = "__opaline_retry_ad_rule__"
@@ -90,12 +91,22 @@ final class SABRFetcher {
         transport: HTTPTransport,
         url: URL,
         ustreamerConfig: Data,
-        identity: SABRIdentity
+        identity: SABRIdentity,
+        websiteSessionID: UUID? = nil
     ) {
         self.transport = transport
         self.url = url
         self.ustreamerConfig = ustreamerConfig
         self.identity = identity
+        self.websiteSessionID = websiteSessionID
+    }
+
+    /// A successful player reload may replace the website page-bound session.
+    /// Requests already in flight retain the ID they captured in RequestState.
+    func updateWebsiteSessionID(_ sessionID: UUID?) {
+        lock.lock()
+        websiteSessionID = sessionID
+        lock.unlock()
     }
 
     var isStopped: Bool {
@@ -329,6 +340,7 @@ final class SABRFetcher {
                     protectionRetryCount: protectionRetryCount,
                     redirectCount: redirectCount,
                     reloadRetryCount: reloadRetryCount,
+                    websiteSessionID: requestState.websiteSessionID,
                     sessionGeneration: requestState.sessionGeneration
                 ),
                 completion: completion
@@ -465,6 +477,7 @@ final class SABRFetcher {
             ustreamerConfig: ustreamerConfig,
             requestURL: redirectedURL ?? url,
             identity: identity,
+            websiteSessionID: websiteSessionID,
             sessionGeneration: sessionGeneration
         )
     }
