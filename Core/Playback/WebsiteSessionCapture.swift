@@ -722,11 +722,34 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         window.__opalineAdRuleIndex++;
         return true;
       };
+      // Match Morphe: Premium web memberships already have no ads and
+      // must keep their Premium stream formats. Do not rewrite their player requests.
+      function premiumMembership() {
+        try {
+          var sources = [window.ytInitialPlayerResponse, window.ytInitialData];
+          for (var i = 0; i < sources.length; i++) {
+            var tracking = sources[i] && sources[i].responseContext &&
+              sources[i].responseContext.serviceTrackingParams;
+            if (!tracking) continue;
+            for (var j = 0; j < tracking.length; j++) {
+              var params = tracking[j].params || [];
+              for (var k = 0; k < params.length; k++) {
+                if (params[k].key === 'premium_membership') return String(params[k].value);
+              }
+            }
+          }
+        } catch (_) {}
+        return '';
+      }
+      function isPremium() {
+        var membership = premiumMembership();
+        return membership !== '' && !/^non/i.test(membership);
+      }
       var stringifyOriginal = JSON.stringify;
       JSON.stringify = function (value) {
         try {
           var pc = value && value.context && value.videoId && value.playbackContext;
-          if (pc && pc.contentPlaybackContext) {
+          if (pc && pc.contentPlaybackContext && !isPremium()) {
             var rule = opalineAdRules[window.__opalineAdRuleIndex] || '';
             var copy = Object.assign({}, value);
             if (rule === 'pyv' && !pc.adPlaybackContext) {
