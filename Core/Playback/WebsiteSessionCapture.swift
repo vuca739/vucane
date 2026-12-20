@@ -431,6 +431,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
               try {
                 var d = p.getVideoData && p.getVideoData();
                 var matches = !!(d && d.video_id === id);
+                // Check only a response belonging to this video, not a stale player response.
+                var response = p.getPlayerResponse && p.getPlayerResponse();
+                var responseId = response && response.videoDetails && response.videoDetails.videoId;
+                var playability = response && response.playabilityStatus && response.playabilityStatus.status;
+                if (responseId === id && playability && playability !== 'OK') return 'unplayable:' + playability;
                 var state = p.getPlayerState ? p.getPlayerState() : -1;
                 if (matches && (state === 1 || state === 3)) return 'active';
                 if (!matches || state === -1 || state === 0) p.loadVideoById(id);
@@ -444,6 +449,17 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 guard let self, self.generation == requestGeneration,
                       self.activeVideoID == videoId,
                       self.capturedGeneration != requestGeneration else { return }
+                if error == nil, let result = result as? String,
+                   result.hasPrefix("unplayable:") {
+                    let status = String(result.dropFirst("unplayable:".count))
+                    AppLog.player("website session: YouTube reports unplayable video " + videoId + " (" + status + ")")
+                    self.finish(
+                        .failure(CaptureError.unplayable(status)),
+                        generation: requestGeneration,
+                        keepPage: false
+                    )
+                    return
+                }
                 if error == nil, (result as? String) == "active" {
                     // The page is already playing/buffering; do not interrupt it
                     // or spend a recovery attempt just because capture is late.
@@ -603,6 +619,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     private enum CaptureError: LocalizedError {
         case invalidVideoID, invalidWatchURL, timedOut, reset, noPageForAdRuleRetry, noMoreAdRules
+        case unplayable(String)
         var errorDescription: String? {
             switch self {
             case .invalidVideoID: "Invalid YouTube video id"
@@ -611,6 +628,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             case .reset: "Website session capture was reset"
             case .noPageForAdRuleRetry: "Website session page is unavailable for ad-rule retry"
             case .noMoreAdRules: "No more MWEB ad rules remain to try"
+            case .unplayable(let status): "YouTube player reports unplayable video: " + status
             }
         }
     }
