@@ -505,6 +505,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let script = """
         (function () {
           var id = '\(videoId)';
+          // Ad-rule attempts belong to one video, not to the lifetime of the reused page.
+          window.__opalineAdRuleIndex = 0;
           var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
           if (!p || !p.loadVideoById) return 'no player';
           try { history.replaceState(history.state, '', '/watch?v=' + id + '&has_verified=1&bpctr=9999999999'); } catch (_) {}
