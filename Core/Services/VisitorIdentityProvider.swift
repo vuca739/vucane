@@ -70,15 +70,16 @@ final class VisitorIdentityProvider {
         }
     }
 
+    @discardableResult
     func updateVisitorData(
         _ value: String?,
         for client: PlaybackClient,
         authorization: String?
-    ) {
+    ) -> Bool {
         guard let value, !value.isEmpty else {
-            return
+            return false
         }
-        store(value, for: cacheKey(for: client, authorization: authorization))
+        return store(value, for: cacheKey(for: client, authorization: authorization))
     }
 
     func discardVisitorData(
