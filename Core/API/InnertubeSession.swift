@@ -122,7 +122,7 @@ extension InnertubeSession {
     /// WKWebView/website cookies or the per-client Visitor ID caches.
     static func advanceIdentityGeneration(reason: String) {
         bumpIdentityGeneration()
-        AppLog.innertube("playback identity generation advanced after \\(reason)")
+        AppLog.innertube("playback identity generation advanced after \(reason)")
     }
 
     /// Invalidates the shared page identity and visitor cookies. Per-client
