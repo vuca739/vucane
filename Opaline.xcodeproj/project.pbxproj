@@ -48,6 +48,9 @@
 			membershipExceptions = (
 				Info.plist,
 				Opaline,
+				Opaline/Core/Playback/SABR/SABRFetcher.swift,
+				Opaline/Core/Playback/SABR/SABRFetcher+Finish.swift,
+				Opaline/Core/Playback/SABR/SABRSegmentCollector.swift,
 				OpalineOpenIn,
 			);
 			target = 4940A71E2F6AD27900E6C599 /* Opaline */;
@@ -351,7 +354,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Opaline/Info.plist;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = YouTube;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
