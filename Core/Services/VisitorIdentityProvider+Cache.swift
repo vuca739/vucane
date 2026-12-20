@@ -41,42 +41,51 @@ extension VisitorIdentityProvider {
 
     /// Morphe replaces a signed-out visitor ID rejected by LOGIN_REQUIRED only
     /// when that exact cached ID is at least 60 seconds old. This prevents
-    /// rotating a fresh identity for every restricted video while still
-    /// recovering when YouTube has persistently bot-checked an older ID.
-    ///
-    /// Returns true when the rejected value is already gone/replaced or was
-    /// removed, and false when a newly issued identity is deliberately kept.
+    /// rotating a fresh identity for every restricted video.
     @discardableResult
     func discardBotCheckedVisitorData(
         _ visitorData: String?,
         for client: PlaybackClient
     ) -> Bool {
-        let key = cacheKey(for: client, authorization: nil)
+        discardBotCheckedVisitorData(
+            visitorData,
+            cacheKey: cacheKey(for: client, authorization: nil)
+        )
+    }
+
+    /// Returns true when this ID is already absent/replaced or has been
+    /// removed; false means a newly issued ID is deliberately kept.
+    @discardableResult
+    func discardBotCheckedVisitorData(
+        _ visitorData: String?,
+        cacheKey key: String
+    ) -> Bool {
+        var callbacks: [(String?) -> Void] = []
         lock.lock()
         guard let entry = cache[key], entry.visitorData == visitorData else {
             lock.unlock()
-            AppLog.innertube(
-                "bot-checked visitor identity already replaced for \(client.name)"
-            )
+            AppLog.innertube("bot-checked visitor identity already replaced for cache key")
             return true
         }
 
         let age = Date().timeIntervalSince(entry.fetchedAt)
         guard age >= Self.minimumVisitorAgeAfterBotCheck else {
             lock.unlock()
-            AppLog.innertube(
-                "keeping recent bot-checked visitor identity for \(client.name)"
-            )
+            AppLog.innertube("keeping recent bot-checked visitor identity")
             return false
         }
 
         cache.removeValue(forKey: key)
         retryAfter.removeValue(forKey: key)
+        // A request started with the rejected identity may still be in flight.
+        // Remove its coalescing entry so its late response cannot repopulate
+        // the stale value after this eviction. finishFetch checks the request
+        // UUID and will ignore that obsolete response.
+        callbacks = inFlight.removeValue(forKey: key)?.completions ?? []
         persistCacheLocked()
         lock.unlock()
-        AppLog.innertube(
-            "discarded stale bot-checked visitor identity for \(client.name)"
-        )
+        callbacks.forEach { $0(nil) }
+        AppLog.innertube("discarded stale bot-checked visitor identity")
         return true
     }
 
