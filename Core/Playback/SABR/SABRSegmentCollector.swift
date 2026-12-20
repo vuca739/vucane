@@ -216,7 +216,7 @@ final class SABRSegmentCollector {
 
     private static func isValidReloadPlaybackToken(_ token: String) -> Bool {
         !token.isEmpty
-            && token.utf8.count <= 4_096
+            && token.utf8.count <= 16_384
             && token.rangeOfCharacter(from: .controlCharacters) == nil
             && token.rangeOfCharacter(from: .whitespacesAndNewlines) == nil
     }
