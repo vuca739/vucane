@@ -177,9 +177,23 @@ final class InnertubeVideoSource: VideoSource {
                 info: info,
                 video: video,
                 audio: audio,
-                resumeAt: resumeAt,
-                completion: completion
-            )
+                resumeAt: resumeAt
+            ) { [weak self] result in
+                guard let self else {
+                    completion(result)
+                    return
+                }
+                switch result {
+                case .success:
+                    completion(result)
+                case .failure(let error):
+                    self.fallbackAfterGeneratedHLSFailure(
+                        error,
+                        info: info,
+                        completion: completion
+                    )
+                }
+            }
         } else if let hls = info.hlsManifestURL {
             loadLiveHLS(info: info, url: hls, completion: completion)
         } else if let progressive = info.progressiveURL {
@@ -188,6 +202,38 @@ final class InnertubeVideoSource: VideoSource {
         } else {
             completion(.failure(Self.noStreamError))
         }
+    }
+
+    /// If the generated local HLS proxy cannot prepare the stream, try a
+    /// native AVPlayer URL from the same player response before the outer
+    /// source chain gives up. This is deliberately limited to initial startup;
+    /// quality-switch failures must not silently change the selected quality.
+    private func fallbackAfterGeneratedHLSFailure(
+        _ error: Error,
+        info: DirectPlaybackInfo,
+        completion: @escaping (Result<PreparedPlayback, Error>) -> Void
+    ) {
+        releaseDelivery()
+        if let progressive = info.progressiveURL {
+            AppLog.player(
+                "\(name): generated HLS failed; falling back to native progressive AVPlayer"
+            )
+            let item = progressiveItem(progressive, info: info)
+            completion(.success(prepared(item: item, info: info)))
+            return
+        }
+        if let hls = info.hlsManifestURL {
+            AppLog.player(
+                "\(name): generated HLS failed; falling back to native HLS manifest"
+            )
+            loadLiveHLS(info: info, url: hls, completion: completion)
+            return
+        }
+        AppLog.player(
+            "\(name): generated HLS failed and response has no native fallback: "
+                + error.localizedDescription
+        )
+        completion(.failure(error))
     }
 
     func buildGeneratedHLS(
