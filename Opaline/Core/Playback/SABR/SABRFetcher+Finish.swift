@@ -9,6 +9,26 @@ struct SABRFinishContext {
 }
 
 extension SABRFetcher {
+    private func reloadAndRetry(
+        _ token: String,
+        request: SABRSegmentRequest,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) {
+        reloadSession(token: token) { [weak self] result in
+            guard let self else {
+                completion(.failure(SABRError.stalled))
+                return
+            }
+            switch result {
+            case .failure(let error):
+                completion(.failure(error))
+            case .success:
+                self.fetch(request, protectionRetryCount: 0, redirectCount: 0,
+                           seekRetryCount: 0, completion: completion)
+            }
+        }
+    }
+
     func finish(
         _ result: Result<HTTPResponse, Error>,
         collector: SABRSegmentCollector,
@@ -18,6 +38,15 @@ extension SABRFetcher {
         apply(collector.policy)
         applyNoDataTimeout(collector.noDataTimeoutMs)
         contextStore.apply(collector.contextParts)
+        if let token = collector.reloadPlaybackToken {
+            reloadAndRetry(token, request: collector.request, completion: completion)
+            return
+        }
+        if case .success(let response) = result, response.status == 403 {
+            AppLog.hls("sabr HTTP 403; refreshing player response")
+            reloadAndRetry(SABRFetcher.attestationRefreshToken, request: collector.request, completion: completion)
+            return
+        }
         guard validate(result, collector: collector, completion: completion) else {
             return
         }
