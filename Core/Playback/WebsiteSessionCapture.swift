@@ -79,6 +79,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private var cookieSnapshotGeneration = 0
     private var generation = 0
     private var playerWatchdogAttempts = 0
+    private var activePageAttempt = 0
     private var capturedGeneration: Int?
 
     private override init() { super.init() }
@@ -394,6 +395,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             self.queuedWaiters.removeAll()
             self.queue.removeAll()
             self.activeVideoID = nil
+            self.activePageAttempt = 0
             self.generation += 1
         }
     }
@@ -403,11 +405,18 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let videoId = queue.removeFirst()
         activeVideoID = videoId
         activeWaiters = queuedWaiters.removeValue(forKey: videoId) ?? []
+        activePageAttempt = 1
         generation += 1
         playerWatchdogAttempts = 0
         capturedGeneration = nil
-        let requestGeneration = generation
+        startActiveCapture(videoId: videoId, generation: generation)
+    }
 
+    /// Morphe allows up to three page attempts when a website session cannot
+    /// be minted. Each retry gets a fresh WKWebView identity, while the shared
+    /// website data store preserves cookies and visitor state.
+    private func startActiveCapture(videoId: String, generation requestGeneration: Int) {
+        guard activeVideoID == videoId, generation == requestGeneration else { return }
         if let view = webView {
             loadVideoInExistingPage(videoId, webView: view, generation: requestGeneration)
             scheduleTimeout(videoId: videoId, generation: requestGeneration)
@@ -462,7 +471,27 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         }
         scheduleTimeout(videoId: videoId, generation: requestGeneration)
         schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration)
-        AppLog.player("website session: opening isolated MWEB page for " + videoId)
+        AppLog.player("website session: opening isolated MWEB page for " + videoId
+            + " (page attempt " + String(activePageAttempt) + "/3)")
+    }
+
+    private func retryActiveCapture(
+        videoId: String, generation requestGeneration: Int, reason: String
+    ) {
+        guard activeVideoID == videoId, generation == requestGeneration else { return }
+        guard activePageAttempt < 3 else {
+            AppLog.player("website session: all page attempts failed for " + videoId + " (" + reason + ")")
+            finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: false)
+            return
+        }
+        activePageAttempt += 1
+        generation += 1
+        playerWatchdogAttempts = 0
+        capturedGeneration = nil
+        discardWebView()
+        AppLog.player("website session: retrying with a fresh page for " + videoId
+            + " (page attempt " + String(activePageAttempt) + "/3, " + reason + ")")
+        startActiveCapture(videoId: videoId, generation: generation)
     }
 
     private func watchURL(_ videoId: String) -> URL? {
@@ -481,7 +510,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                   self.activeVideoID == videoId else { return }
             // Morphe retires a page that did not produce a session before its deadline.
             // Keeping a timed-out renderer can poison the next video's BotGuard/SABR capture.
-            self.finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: false)
+            self.retryActiveCapture(videoId: videoId, generation: requestGeneration, reason: "12-second session timeout")
         }
     }
 
@@ -701,7 +730,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     private func failNavigation(_ error: Error) {
         guard activeVideoID != nil else { return }
-        finish(.failure(error), generation: generation, keepPage: false)
+        retryActiveCapture(videoId: activeVideoID ?? "", generation: generation, reason: "navigation failed: " + error.localizedDescription)
     }
 
     private func finish(
@@ -714,6 +743,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let waiters = activeWaiters
         activeWaiters.removeAll()
         activeVideoID = nil
+        activePageAttempt = 0
         if keepPage {
             retainedPageVideoID = completedVideoID
         } else {
