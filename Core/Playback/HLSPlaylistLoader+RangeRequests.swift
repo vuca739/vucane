@@ -184,7 +184,7 @@ extension HLSPlaylistLoader {
         request.finishLoading()
         AppLog.hls(
             "range finished HTTP=\(http.statusCode) "
-                + "offset=\(context.range.offset) bytes=\(bytes.count) "
+                + "offset=\(context.range.offset) bytes=\(bytes.count)"
         )
     }
 
