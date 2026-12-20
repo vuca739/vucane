@@ -39,6 +39,47 @@ extension VisitorIdentityProvider {
         return entry.visitorData
     }
 
+    /// Morphe replaces a signed-out visitor ID rejected by LOGIN_REQUIRED only
+    /// when that exact cached ID is at least 60 seconds old. This prevents
+    /// rotating a fresh identity for every restricted video while still
+    /// recovering when YouTube has persistently bot-checked an older ID.
+    ///
+    /// Returns true when the rejected value is already gone/replaced or was
+    /// removed, and false when a newly issued identity is deliberately kept.
+    @discardableResult
+    func discardBotCheckedVisitorData(
+        _ visitorData: String?,
+        for client: PlaybackClient
+    ) -> Bool {
+        let key = cacheKey(for: client, authorization: nil)
+        lock.lock()
+        guard let entry = cache[key], entry.visitorData == visitorData else {
+            lock.unlock()
+            AppLog.innertube(
+                "bot-checked visitor identity already replaced for \(client.name)"
+            )
+            return true
+        }
+
+        let age = Date().timeIntervalSince(entry.fetchedAt)
+        guard age >= Self.minimumVisitorAgeAfterBotCheck else {
+            lock.unlock()
+            AppLog.innertube(
+                "keeping recent bot-checked visitor identity for \(client.name)"
+            )
+            return false
+        }
+
+        cache.removeValue(forKey: key)
+        retryAfter.removeValue(forKey: key)
+        persistCacheLocked()
+        lock.unlock()
+        AppLog.innertube(
+            "discarded stale bot-checked visitor identity for \(client.name)"
+        )
+        return true
+    }
+
     func isCoolingDown(_ key: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
