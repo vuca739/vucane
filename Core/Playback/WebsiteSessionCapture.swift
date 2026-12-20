@@ -57,6 +57,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private var queue: [String] = []
     private var queuedWaiters: [String: [(Result<WebsiteSessionSnapshot, Error>) -> Void]] = [:]
     private var activeVideoID: String?
+    /// Video currently loaded in the retained page while no capture is active.
+    private var retainedPageVideoID: String?
     private var activeWaiters: [(Result<WebsiteSessionSnapshot, Error>) -> Void] = []
     private var webView: WKWebView?
     private weak var observedCookieStore: WKHTTPCookieStore?
@@ -150,8 +152,12 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     func fetchNextAdRule(videoId: String,
                          completion: @escaping (Result<WebsiteSessionSnapshot, Error>) -> Void) {
         DispatchQueue.main.async {
+            self.cacheLock.lock()
+            let hasCachedSession = self.cache[videoId] != nil
+            self.cacheLock.unlock()
             guard self.activeVideoID == nil,
-                  self.cache[videoId] != nil,
+                  self.retainedPageVideoID == videoId,
+                  hasCachedSession,
                   let view = self.webView else {
                 completion(.failure(CaptureError.noPageForAdRuleRetry))
                 return
@@ -565,6 +571,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     }
 
     private func discardWebView() {
+        retainedPageVideoID = nil
         if let store = observedCookieStore {
             store.remove(self)
             observedCookieStore = nil
@@ -668,10 +675,15 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         keepPage: Bool = true
     ) {
         guard expected == generation, activeVideoID != nil else { return }
+        let completedVideoID = activeVideoID
         let waiters = activeWaiters
         activeWaiters.removeAll()
         activeVideoID = nil
-        if !keepPage { discardWebView() }
+        if keepPage {
+            retainedPageVideoID = completedVideoID
+        } else {
+            discardWebView()
+        }
         waiters.forEach { $0(result) }
         processNext()
     }
