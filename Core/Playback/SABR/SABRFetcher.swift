@@ -433,7 +433,8 @@ final class SABRFetcher {
 
     private func httpRequest(for request: SABRSegmentRequest) -> (request: HTTPRequest, sessionGeneration: Int) {
         let state = stateFor(request)
-        var headers = state.identity.client.streamHeaders(visitorData: state.identity.visitorData)
+        var headers = state.identity.streamHeadersOverride
+            ?? state.identity.client.streamHeaders(visitorData: state.identity.visitorData)
         headers[HTTPHeader.contentType] = "application/x-protobuf"
         let httpRequest = HTTPRequest(
             method: .post,

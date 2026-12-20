@@ -40,8 +40,11 @@ final class SABRDelivery: StreamDelivery {
     /// One playback nonce per delivery, as a television has one per playback.
     private let nonce = PlaybackNonce.make()
     /// Re-fetches /player with the token sent in UMP part 46.
-    var reloadPlayback: ((String, @escaping (Result<(DirectPlaybackInfo, String?), Error>) -> Void) -> Void)?
+    var reloadPlayback: ((String, @escaping (
+        Result<(DirectPlaybackInfo, String?, WebsiteSessionSnapshot?), Error>
+    ) -> Void) -> Void)?
     var videoId: String?
+    var websiteSession: WebsiteSessionSnapshot?
 
     /// What the server routes to right now.
     ///
@@ -69,7 +72,7 @@ final class SABRDelivery: StreamDelivery {
     /// Carried per delivery rather than globally: two sources can hold live
     /// sessions at once, and a shared one would have them rewriting each
     /// other's requests.
-    private let identity: SABRIdentity
+    private var identity: SABRIdentity
 
     init(
         transport: HTTPTransport,
@@ -166,20 +169,28 @@ final class SABRDelivery: StreamDelivery {
         _ request: DeliveryRequest,
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
-        guard let url = request.info.serverAbrStreamingURL,
-              let configString = request.info.videoPlaybackUstreamerConfig,
-              let config = Self.decodeConfig(configString) else {
-            completion(.failure(SABRError.server("player response carries no SABR stream")))
+        let session = websiteSession
+        let sessionURL = session?.streamURL ?? request.info.serverAbrStreamingURL
+        let sessionConfig = session?.ustreamerConfig
+            ?? request.info.videoPlaybackUstreamerConfig.flatMap(Self.decodeConfig)
+        guard let url = sessionURL, let config = sessionConfig else {
+            completion(.failure(SABRError.server("player response carries no SABR stream or website session")))
             return
+        }
+        if let session {
+            identity = SABRIdentity(client: client, poToken: session.poToken,
+                visitorData: session.visitorData, clientInfoOverride: session.clientInfo,
+                streamHeadersOverride: session.streamHeaders(for: client))
+            AppLog.player("sabr: using captured YouTube website session")
         }
         pendingStartAt = request.resumeAt
         PlaybackProgress.step("player.status.openingSABR")
         // `cpn` and `alr` because a television sends them; `cver` comes with
         // `directURL`. The token stays in the request body, where a television
         // keeps it.
-        let signed = Self.televisionParams(
-            client.directURL(baseURL: url, poToken: nil), cpn: nonce
-        )
+        let signed = session == nil
+            ? Self.televisionParams(client.directURL(baseURL: url, poToken: nil), cpn: nonce)
+            : url
         Self.solvingThrottle(signed) { [weak self] solved in
             self?.openSession(request, url: solved, config: config, completion: completion)
         }
@@ -210,24 +221,27 @@ final class SABRDelivery: StreamDelivery {
                     done(.failure(error))
                 case .success(let payload):
                     let info = payload.0
-                    guard let url = info.serverAbrStreamingURL,
-                          let configString = info.videoPlaybackUstreamerConfig,
-                          let config = Self.decodeConfig(configString) else {
+                    let session = payload.2 ?? self.websiteSession
+                    let url = session?.streamURL ?? info.serverAbrStreamingURL
+                    let config = session?.ustreamerConfig
+                        ?? info.videoPlaybackUstreamerConfig.flatMap(Self.decodeConfig)
+                    guard let url, let config else {
                         done(.failure(SABRError.server("reloaded player response has no SABR stream")))
                         return
                     }
-                    let refreshedToken = payload.1.flatMap(Self.decodeConfig)
                     let nextIdentity = SABRIdentity(
                         client: self.client,
-                        poToken: refreshedToken ?? self.identity.poToken,
-                        visitorData: info.visitorData ?? self.identity.visitorData
+                        poToken: session?.poToken ?? payload.1.flatMap(Self.decodeConfig) ?? self.identity.poToken,
+                        visitorData: session?.visitorData ?? info.visitorData ?? self.identity.visitorData,
+                        clientInfoOverride: session?.clientInfo ?? self.identity.clientInfoOverride,
+                        streamHeadersOverride: session?.streamHeaders(for: self.client)
+                            ?? self.identity.streamHeadersOverride
                     )
-                    let signed = Self.televisionParams(
-                        self.client.directURL(baseURL: url, poToken: nil), cpn: self.nonce
-                    )
-                    Self.solvingThrottle(signed) { solved in
-                        done(.success((solved, config, nextIdentity)))
-                    }
+                    self.websiteSession = session
+                    let signed = session == nil
+                        ? Self.televisionParams(self.client.directURL(baseURL: url, poToken: nil), cpn: self.nonce)
+                        : url
+                    Self.solvingThrottle(signed) { solved in done(.success((solved, config, nextIdentity))) }
                 }
             }
         }

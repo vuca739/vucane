@@ -31,6 +31,17 @@ struct SABRIdentity {
     let poToken: Data?
     /// Visitor identity returned by the same client's Player Response.
     let visitorData: String?
+    let clientInfoOverride: Data?
+    let streamHeadersOverride: [String: String]?
+
+    init(client: PlaybackClient, poToken: Data?, visitorData: String?,
+         clientInfoOverride: Data? = nil, streamHeadersOverride: [String: String]? = nil) {
+        self.client = client
+        self.poToken = poToken
+        self.visitorData = visitorData
+        self.clientInfoOverride = clientInfoOverride
+        self.streamHeadersOverride = streamHeadersOverride
+    }
 }
 
 /// Builds `VideoPlaybackAbrRequest` bodies.
@@ -184,7 +195,7 @@ enum SABRRequest {
     private static func streamerContext(
         playbackCookie: Data?, identity: SABRIdentity, contexts: SABRContextSnapshot? = nil
     ) -> Data {
-        var context = Protobuf.bytes(1, identity.client.sabrClientInfo())
+        var context = Protobuf.bytes(1, identity.clientInfoOverride ?? identity.client.sabrClientInfo())
         if let poToken = identity.poToken, !poToken.isEmpty {
             context += Protobuf.bytes(2, poToken)
         }

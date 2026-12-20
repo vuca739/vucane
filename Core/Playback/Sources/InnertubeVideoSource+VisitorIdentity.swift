@@ -60,6 +60,7 @@ extension InnertubeVideoSource {
             return
         }
         currentVideoId = videoId
+        if deliveryFactory.label == "sabr" { WebsiteSessionCapture.shared.start(videoId: videoId) }
         mintingTokenIfNeeded(videoId: videoId) { [weak self] poToken in
             self?.fetchInfoWithToken(
                 poToken,

@@ -1,0 +1,295 @@
+import Foundation
+import WebKit
+
+struct WebsiteSessionSnapshot {
+    let videoId: String
+    let streamURL: URL
+    let ustreamerConfig: Data
+    let clientInfo: Data
+    let poToken: Data
+    let visitorData: String?
+    let userAgent: String
+    let origin: String
+    let referer: String
+
+    func streamHeaders(for client: PlaybackClient) -> [String: String] {
+        var headers = client.streamHeaders(visitorData: visitorData)
+        headers["User-Agent"] = userAgent
+        headers["Origin"] = origin
+        headers["Referer"] = referer
+        return headers
+    }
+}
+
+final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    static let shared = WebsiteSessionCapture()
+    private static let handlerName = "opalineWebsiteSession"
+    private static let origin = "https://m.youtube.com"
+    private static let minimumPoTokenBytes = 50
+    private static let sessionTTL: TimeInterval = 25 * 60
+
+    private struct CachedSession {
+        let value: WebsiteSessionSnapshot
+        let created: Date
+    }
+
+    private let cacheLock = NSLock()
+    private var cache: [String: CachedSession] = [:]
+    private var queue: [String] = []
+    private var queuedWaiters: [String: [(Result<WebsiteSessionSnapshot, Error>) -> Void]] = [:]
+    private var activeVideoID: String?
+    private var activeWaiters: [(Result<WebsiteSessionSnapshot, Error>) -> Void] = []
+    private var webView: WKWebView?
+    private var generation = 0
+
+    private override init() { super.init() }
+
+    func start(videoId: String) { fetch(videoId: videoId) { _ in } }
+
+    func cachedSession(for videoId: String) -> WebsiteSessionSnapshot? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        guard let entry = cache[videoId],
+              Date().timeIntervalSince(entry.created) < Self.sessionTTL else { return nil }
+        return entry.value
+    }
+
+    func fetch(videoId: String, forceRefresh: Bool = false,
+               completion: @escaping (Result<WebsiteSessionSnapshot, Error>) -> Void) {
+        guard videoId.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else {
+            completion(.failure(CaptureError.invalidVideoID))
+            return
+        }
+        DispatchQueue.main.async {
+            if forceRefresh {
+                self.cacheLock.lock()
+                self.cache[videoId] = nil
+                self.cacheLock.unlock()
+            } else if let cached = self.cachedSession(for: videoId) {
+                completion(.success(cached))
+                return
+            }
+            if self.activeVideoID == videoId {
+                self.activeWaiters.append(completion)
+            } else if self.queuedWaiters[videoId] != nil {
+                self.queuedWaiters[videoId]?.append(completion)
+            } else {
+                self.queue.append(videoId)
+                self.queuedWaiters[videoId] = [completion]
+            }
+            self.processNext()
+        }
+    }
+
+    func reset() {
+        DispatchQueue.main.async {
+            self.cacheLock.lock()
+            self.cache.removeAll()
+            self.cacheLock.unlock()
+            self.webView?.stopLoading()
+            self.webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
+            self.webView?.navigationDelegate = nil
+            self.webView = nil
+            let error = CaptureError.reset
+            self.activeWaiters.forEach { $0(.failure(error)) }
+            self.queuedWaiters.values.flatMap { $0 }.forEach { $0(.failure(error)) }
+            self.activeWaiters.removeAll()
+            self.queuedWaiters.removeAll()
+            self.queue.removeAll()
+            self.activeVideoID = nil
+            self.generation += 1
+        }
+    }
+
+    private func processNext() {
+        guard activeVideoID == nil, !queue.isEmpty else { return }
+        let videoId = queue.removeFirst()
+        activeVideoID = videoId
+        activeWaiters = queuedWaiters.removeValue(forKey: videoId) ?? []
+        generation += 1
+        let requestGeneration = generation
+
+        let controller = WKUserContentController()
+        controller.add(self, name: Self.handlerName)
+        controller.addUserScript(WKUserScript(source: Self.captureScript,
+            injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController = controller
+        configuration.websiteDataStore = .default()
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
+        view.customUserAgent = UserAgent.mobileSafari
+        view.navigationDelegate = self
+        webView = view
+
+        guard var parts = URLComponents(string: Self.origin + "/watch") else {
+            finish(.failure(CaptureError.invalidWatchURL), generation: requestGeneration)
+            return
+        }
+        parts.queryItems = [
+            URLQueryItem(name: "v", value: videoId),
+            URLQueryItem(name: "bpctr", value: "9999999999"),
+            URLQueryItem(name: "has_verified", value: "1")
+        ]
+        guard let url = parts.url else {
+            finish(.failure(CaptureError.invalidWatchURL), generation: requestGeneration)
+            return
+        }
+        var request = URLRequest(url: url)
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue("en-US,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+        view.load(request)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.generation == requestGeneration,
+                  self.activeVideoID == videoId else { return }
+            self.finish(.failure(CaptureError.timedOut), generation: requestGeneration)
+        }
+        AppLog.player("website session: opening isolated MWEB page for (videoId)")
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == Self.handlerName, message.frameInfo.isMainFrame,
+              let payload = message.body as? [String: Any],
+              let videoId = payload["videoId"] as? String, videoId == activeVideoID,
+              let rawURL = payload["url"] as? String,
+              let encodedBody = payload["body"] as? String,
+              let body = Data(base64Encoded: encodedBody),
+              let userAgent = payload["userAgent"] as? String,
+              let visitor = payload["visitorData"] as? String,
+              let url = URL(string: rawURL),
+              url.host?.hasSuffix("googlevideo.com") == true,
+              url.path.contains("/videoplayback") else { return }
+
+        let fields = Protobuf.parse(body)
+        guard let config = fields.data(5), let streamerContext = fields.data(19) else { return }
+        let context = Protobuf.parse(streamerContext)
+        guard let clientInfo = context.data(1), let poToken = context.data(2),
+              poToken.count >= Self.minimumPoTokenBytes else { return }
+
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.queryItems = (components?.queryItems ?? []).filter { $0.name != "rn" }
+        guard let streamURL = components?.url else { return }
+        let session = WebsiteSessionSnapshot(videoId: videoId, streamURL: streamURL,
+            ustreamerConfig: config, clientInfo: clientInfo, poToken: poToken,
+            visitorData: visitor.isEmpty ? nil : visitor, userAgent: userAgent,
+            origin: Self.origin, referer: Self.origin + "/")
+        cacheLock.lock()
+        cache[videoId] = CachedSession(value: session, created: Date())
+        cacheLock.unlock()
+        AppLog.player("website session captured: (videoId), token (poToken.count)B, clientInfo (clientInfo.count)B")
+        finish(.success(session), generation: generation)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        failNavigation(error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        failNavigation(error)
+    }
+
+    private func failNavigation(_ error: Error) {
+        guard activeVideoID != nil else { return }
+        finish(.failure(error), generation: generation)
+    }
+
+    private func finish(_ result: Result<WebsiteSessionSnapshot, Error>, generation expected: Int) {
+        guard expected == generation, activeVideoID != nil else { return }
+        let waiters = activeWaiters
+        activeWaiters.removeAll()
+        activeVideoID = nil
+        webView?.stopLoading()
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
+        webView?.navigationDelegate = nil
+        webView = nil
+        waiters.forEach { $0(result) }
+        processNext()
+    }
+
+    private enum CaptureError: LocalizedError {
+        case invalidVideoID, invalidWatchURL, timedOut, reset
+        var errorDescription: String? {
+            switch self {
+            case .invalidVideoID: "Invalid YouTube video id"
+            case .invalidWatchURL: "Could not build the YouTube watch URL"
+            case .timedOut: "YouTube website did not provide a usable SABR session in time"
+            case .reset: "Website session capture was reset"
+            }
+        }
+    }
+
+    private static let captureScript = #"""
+    (function () {
+      if (window.__opalineWebsiteSessionHook) return;
+      window.__opalineWebsiteSessionHook = true;
+      var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.opalineWebsiteSession;
+      if (!bridge) return;
+      function isMedia(url) { return typeof url === 'string' && url.indexOf('googlevideo.com/videoplayback') >= 0; }
+      function asBytes(body) {
+        return Promise.resolve(body).then(function (v) {
+          if (v instanceof ArrayBuffer) return new Uint8Array(v);
+          if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+          if (typeof Blob !== 'undefined' && v instanceof Blob) return v.arrayBuffer().then(function (b) { return new Uint8Array(b); });
+          if (typeof v === 'string') return new TextEncoder().encode(v);
+          return null;
+        });
+      }
+      function b64(data) {
+        var text = '';
+        for (var i = 0; i < data.length; i += 32768) text += String.fromCharCode.apply(null, data.subarray(i, i + 32768));
+        return btoa(text);
+      }
+      function currentVideo() {
+        try {
+          var id = new URL(location.href).searchParams.get('v');
+          if (id) return id;
+          var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+          var d = p && p.getVideoData && p.getVideoData();
+          return d && d.video_id || '';
+        } catch (_) { return ''; }
+      }
+      function visitor() {
+        try { return ytcfg.get('INNERTUBE_CONTEXT').client.visitorData || ''; }
+        catch (_) { return ''; }
+      }
+      function capture(url, body) {
+        asBytes(body).then(function (data) {
+          if (data && data.length) bridge.postMessage({
+            videoId: currentVideo(), url: String(url), body: b64(data),
+            visitorData: visitor(), userAgent: navigator.userAgent
+          });
+        }).catch(function () {});
+      }
+      var fetchOriginal = window.fetch;
+      window.fetch = function (input, init) {
+        var url = input instanceof Request ? input.url : String(input);
+        if (isMedia(url)) {
+          var body = init && init.body;
+          if (body == null && input instanceof Request) {
+            try { body = input.clone().arrayBuffer(); } catch (_) {}
+          }
+          if (body != null) capture(url, body);
+          return Promise.reject(new TypeError('media held by Opaline website-session capture'));
+        }
+        return fetchOriginal.apply(this, arguments);
+      };
+      var openOriginal = XMLHttpRequest.prototype.open;
+      var sendOriginal = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (method, url) {
+        this.__opalineURL = String(url);
+        return openOriginal.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function (body) {
+        if (isMedia(this.__opalineURL)) {
+          if (body != null) capture(this.__opalineURL, body);
+          try { this.abort(); } catch (_) {}
+          return;
+        }
+        return sendOriginal.apply(this, arguments);
+      };
+    })();
+    """#
+}
