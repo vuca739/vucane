@@ -43,6 +43,11 @@ private enum VisitorIdentityRetryCoordinator {
 }
 
 extension InnertubeVideoSource {
+    /// Clears a cancelled/replaced chain's operation-scoped retry state.
+    static func resetVisitorIdentityAttempts(for playbackID: UUID) {
+        VisitorIdentityRetryCoordinator.reset(for: playbackID)
+    }
+
     /// Fetches this client's player response. VisionOS responses whose signed
     /// URLs carry `pcm2=yes` are retried with a new visitor identity.
     /// Responses are cached only for the same video/client/token generation.
