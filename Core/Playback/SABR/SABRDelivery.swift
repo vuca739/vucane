@@ -188,9 +188,11 @@ final class SABRDelivery: StreamDelivery {
         // `cpn` and `alr` because a television sends them; `cver` comes with
         // `directURL`. The token stays in the request body, where a television
         // keeps it.
-        let signed = session == nil
-            ? Self.televisionParams(client.directURL(baseURL: url, poToken: nil), cpn: nonce)
-            : url
+        guard session == nil else {
+            openSession(request, url: url, config: config, completion: completion)
+            return
+        }
+        let signed = Self.televisionParams(client.directURL(baseURL: url, poToken: nil), cpn: nonce)
         Self.solvingThrottle(signed) { [weak self] solved in
             self?.openSession(request, url: solved, config: config, completion: completion)
         }
@@ -241,7 +243,13 @@ final class SABRDelivery: StreamDelivery {
                     let signed = session == nil
                         ? Self.televisionParams(self.client.directURL(baseURL: url, poToken: nil), cpn: self.nonce)
                         : url
-                    Self.solvingThrottle(signed) { solved in done(.success((solved, config, nextIdentity))) }
+                    if session == nil {
+                        Self.solvingThrottle(signed) { solved in
+                            done(.success((solved, config, nextIdentity)))
+                        }
+                    } else {
+                        done(.success((url, config, nextIdentity)))
+                    }
                 }
             }
         }

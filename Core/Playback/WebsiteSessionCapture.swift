@@ -147,11 +147,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                   self.activeVideoID == videoId else { return }
             self.finish(.failure(CaptureError.timedOut), generation: requestGeneration)
         }
-        AppLog.player("website session: opening isolated MWEB page for (videoId)")
+        AppLog.player("website session: opening isolated MWEB page for " + videoId)
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == Self.handlerName, message.frameInfo.isMainFrame,
+        guard message.name == Self.handlerName,
               let payload = message.body as? [String: Any],
               let videoId = payload["videoId"] as? String, videoId == activeVideoID,
               let rawURL = payload["url"] as? String,
@@ -179,8 +179,20 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         cacheLock.lock()
         cache[videoId] = CachedSession(value: session, created: Date())
         cacheLock.unlock()
-        AppLog.player("website session captured: (videoId), token (poToken.count)B, clientInfo (clientInfo.count)B")
+        AppLog.player("website session captured: " + videoId + ", token " + String(poToken.count) + "B, clientInfo " + String(clientInfo.count) + "B")
         finish(.success(session), generation: generation)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
+        // Start muted playback so MWEB emits its SABR request and runs BotGuard.
+        webView.evaluateJavaScript("""
+            (function () {
+              var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+              if (p && p.mute) p.mute();
+              if (p && p.playVideo) p.playVideo();
+            })();
+            """)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
