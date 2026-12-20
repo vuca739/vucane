@@ -180,6 +180,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             let script = """
             (function () {
               if (!window.__opalineAdvanceAdRule || !window.__opalineAdvanceAdRule()) return 'exhausted';
+              window.__opalineSessionCaptured = false;
               var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
               if (!p || !p.loadVideoById) return 'no-player';
               p.loadVideoById('\(videoId)');
@@ -547,8 +548,10 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let script = """
         (function () {
           var id = '\(videoId)';
-          // Ad-rule attempts belong to one video, not to the lifetime of the reused page.
+          // Ad-rule and BotGuard retry state belong to one video, not to the page lifetime.
           window.__opalineAdRuleIndex = 0;
+          window.__opalineBotGuardRestarted = false;
+          window.__opalineSessionCaptured = false;
           var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
           if (!p || !p.loadVideoById) return 'no player';
           try { history.replaceState(history.state, '', '/watch?v=' + id + '&has_verified=1&bpctr=9999999999'); } catch (_) {}
@@ -641,6 +644,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             self.cache[videoId] = CachedSession(value: session, created: Date())
             self.cacheLock.unlock()
             AppLog.player("website session captured: " + videoId + ", token " + String(poToken.count) + "B, clientInfo " + String(clientInfo.count) + "B")
+            self.webView?.evaluateJavaScript("window.__opalineSessionCaptured = true;")
             self.finish(.success(session), generation: captureGeneration)
             }
         }
@@ -827,7 +831,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
       function restartAfterBotGuard() {
         if (window.__opalineBotGuardRestarted) return;
         window.__opalineBotGuardRestarted = true;
-        setTimeout(function () {
+        function reloadForPoToken() {
+          if (window.__opalineSessionCaptured) return;
           var id = currentVideo();
           var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
           if (id && p && p.loadVideoById) {
@@ -835,7 +840,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             p.loadVideoById(id);
             if (p.playVideo) p.playVideo();
           }
-        }, 300);
+        }
+        // Morphe retries after BotGuard twice: once after 300 ms and once
+        // 1.5 s later if the player still has not emitted a usable session.
+        setTimeout(reloadForPoToken, 300);
+        setTimeout(reloadForPoToken, 1800);
       }
       function capture(url, body) {
         asBytes(body).then(function (data) {
