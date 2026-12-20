@@ -162,8 +162,21 @@ final class RemotePoTokenService: PoTokenProvider {
             }
             let localExpiry = Date().addingTimeInterval(Self.tokenTTL)
             let expiresAt = min(token.expiresAt ?? localExpiry, localExpiry)
-            guard expiresAt.timeIntervalSinceNow > 0,
-                  storeToken(token.value, expiresAt: expiresAt, for: identifier, generation: generation) else {
+            guard expiresAt > Date() else {
+                AppLog.poToken("provider returned an expired pot for \(identifier)")
+                finishMint(
+                    key: identifier,
+                    generation: generation,
+                    result: .failure(ProviderError.badResponse)
+                )
+                return
+            }
+            guard storeToken(
+                token.value,
+                expiresAt: expiresAt,
+                for: identifier,
+                generation: generation
+            ) else {
                 // The request was invalidated while its HTTP response was in
                 // flight. Its callbacks were already failed by invalidateToken.
                 AppLog.poToken("ignoring stale pot response for \(identifier)")
@@ -256,7 +269,7 @@ final class RemotePoTokenService: PoTokenProvider {
             bypassProviderCache.insert(identifier)
             return nil
         }
-        guard Date().timeIntervalSince(entry.minted) < Self.tokenTTL else {
+        guard entry.expiresAt > Date() else {
             cache.removeValue(forKey: identifier)
             // The provider has its own longer cache (often hours). Expiring
             // only the iOS cache would otherwise fetch the same stale token.
