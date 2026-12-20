@@ -119,7 +119,7 @@ extension SABRFetcher {
     ) {
         guard !isStopped, retryCount < 4, let reloadHandler else {
             completion(.failure(SABRError.server(
-                "SABR player response refresh retry limit reached or unavailable"
+                "SABR playback-session retry limit reached or unavailable"
             )))
             return
         }
