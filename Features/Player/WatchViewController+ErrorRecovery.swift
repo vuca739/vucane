@@ -49,7 +49,13 @@ extension WatchViewController {
         comment: String,
         sourceName: String
     ) -> Bool {
-        if statusCode == 403 || statusCode == 503 {
+        // AVPlayer reports failures from the local media server as error-log
+        // status codes. Refresh the source for transient HTTP failures too;
+        // PlaybackFacade bounds the recovery streak to two attempts.
+        let isTransientHTTPFailure = [
+            403, 408, 425, 429, 500, 502, 503, 504
+        ].contains(statusCode)
+        if isTransientHTTPFailure {
             return true
         }
         let isSABR = sourceName.lowercased().contains("sabr")
