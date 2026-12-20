@@ -118,6 +118,13 @@ extension InnertubeSession {
         identityGenerationLock.unlock()
     }
 
+    /// Invalidates playback-response cache entries without touching the shared
+    /// WKWebView/website cookies or the per-client Visitor ID caches.
+    static func advanceIdentityGeneration(reason: String) {
+        bumpIdentityGeneration()
+        AppLog.innertube("playback identity generation advanced after \\(reason)")
+    }
+
     /// Invalidates the shared page identity and visitor cookies. Per-client
     /// Visitor IDs are a separate cache: callers may preserve them and let the
     /// playback chain replace only the exact identity YouTube rejected.
