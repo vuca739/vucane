@@ -81,8 +81,10 @@ final class SABRSegmentCollector {
         guard let wanted, !wanted.isEmpty else {
             return true
         }
+        // If the request names a specific track, a missing response xtags
+        // cannot prove that this is the requested track.
         guard let served, !served.isEmpty else {
-            return true
+            return false
         }
         return served == wanted
     }
@@ -104,6 +106,13 @@ final class SABRSegmentCollector {
                 self.collect(id: id, bytes: bytes)
             }
         )
+    }
+
+    /// Marks a successful HTTP response as complete when the server omitted
+    /// MEDIA_END. Call only after the transport has reached EOF successfully.
+    func finishResponse() {
+        guard !isDone, !chunks.isEmpty else { return }
+        isDone = true
     }
 
     private func handle(_ part: UMPPart) {
@@ -170,29 +179,39 @@ final class SABRSegmentCollector {
     /// Some older responses wrap the params in an extra context message, so
     /// accept that legacy shape as a fallback without treating arbitrary
     /// protobuf bytes as a token.
+    /// A reload directive always requests a fresh player response. The token
+    /// is optional: unreadable payloads fall back to a token-less refresh.
     private func noteReloadPlayerResponse(_ payload: Data) {
-        let response = Protobuf.parse(payload)
-        let token: String? = response.data(1).flatMap { paramsOrContext in
-            let firstMessage = Protobuf.parse(paramsOrContext)
-            if let directToken = firstMessage.string(1),
-               Self.isValidReloadPlaybackToken(directToken) {
-                return directToken
-            }
-            guard let nestedParams = firstMessage.data(1) else {
-                return nil
-            }
-            return Protobuf.parse(nestedParams).string(1)
+        let token = Self.findReloadToken(in: payload, depth: 0)
+        if token == nil {
+            AppLog.hls(
+                "sabr reload-player-response without a readable token " +
+                "(\(payload.count)B); refreshing without it"
+            )
+        } else {
+            AppLog.hls("sabr requested player response reload")
         }
-
-        guard let token,
-              Self.isValidReloadPlaybackToken(token) else {
-            failure = SABRError.server("malformed SABR reload-player-response")
-            isDone = true
-            return
-        }
-        reloadPlaybackToken = token
+        reloadPlaybackToken = token ?? ""
         isDone = true
-        AppLog.hls("sabr requested player response reload")
+    }
+
+    /// Walk nested protobuf messages instead of relying on one exact wrapper.
+    private static func findReloadToken(in payload: Data, depth: Int) -> String? {
+        guard depth < 4 else { return nil }
+        let fields = Protobuf.parse(payload)
+        for field in fields.keys.sorted() {
+            for value in fields[field] ?? [] {
+                guard case .data(let bytes) = value, !bytes.isEmpty else { continue }
+                if let text = String(data: bytes, encoding: .utf8),
+                   isValidReloadPlaybackToken(text) {
+                    return text
+                }
+                if let nested = findReloadToken(in: bytes, depth: depth + 1) {
+                    return nested
+                }
+            }
+        }
+        return nil
     }
 
     private static func isValidReloadPlaybackToken(_ token: String) -> Bool {
