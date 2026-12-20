@@ -8,6 +8,8 @@ import Foundation
 ///   apiClient.fetch(..., cancellationToken: token) { result in ... }
 ///   token.cancel()  // all registered tasks are cancelled, callbacks are silenced
 final class CancellationToken {
+    /// Stable identity for one playback operation, shared by its fallback sources.
+    let identifier = UUID()
     private let lock = NSLock()
     private var tasks: [URLSessionDataTask] = []
     private var cancelled = false
