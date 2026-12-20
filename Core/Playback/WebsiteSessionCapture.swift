@@ -106,8 +106,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 self.cacheLock.unlock()
             } else {
                 self.cacheLock.lock()
+                let currentSessionID = self.cache[videoId]?.value.sessionID
                 let pendingExpired = self.streamProtectionStates[videoId].map {
-                    $0.status == 2 && Date().timeIntervalSince($0.updatedAt) >= Self.attestationPendingTTL
+                    $0.sessionID == currentSessionID
+                        && $0.status == 2
+                        && Date().timeIntervalSince($0.updatedAt) >= Self.attestationPendingTTL
                 } ?? false
                 if pendingExpired {
                     self.cache[videoId] = nil
