@@ -344,6 +344,11 @@ final class SABRFetcher {
             // Stop when the requested segment is whole or its session ends.
             return !collector.isDone && !self.isStopped
         } completion: { [weak self] result in
+            // A clean EOF can complete a segment even when the server omitted
+            // MEDIA_END. Do not accept partial bytes after a transport error.
+            if case .success = result {
+                collector.finishResponse()
+            }
             guard let self, self.takeInFlight(requestID) else { return }
             self.finish(
                 result,
