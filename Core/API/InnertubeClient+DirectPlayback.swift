@@ -89,6 +89,7 @@ extension InnertubeClient {
                 onBotCheck: {
                     hitBotCheck = true
                 }
+            )
         } completion: { result in
             self.completeDirectPlayback(
                 result,
