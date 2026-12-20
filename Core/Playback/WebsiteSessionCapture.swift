@@ -452,12 +452,35 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 if error == nil, let result = result as? String,
                    result.hasPrefix("unplayable:") {
                     let status = String(result.dropFirst("unplayable:".count))
-                    AppLog.player("website session: YouTube reports unplayable video " + videoId + " (" + status + ")")
-                    self.finish(
-                        .failure(CaptureError.unplayable(status)),
-                        generation: requestGeneration,
-                        keepPage: false
-                    )
+                    AppLog.player("website session: YouTube reports unplayable video " + videoId + " (" + status + "); trying next MWEB ad rule")
+                    let advanceScript = """
+                    (function () {
+                      if (!window.__opalineAdvanceAdRule || !window.__opalineAdvanceAdRule()) return 'exhausted';
+                      var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+                      if (!p || !p.loadVideoById) return 'no-player';
+                      p.loadVideoById('\(videoId)');
+                      if (p.mute) p.mute();
+                      if (p.playVideo) p.playVideo();
+                      return 'advanced';
+                    })();
+                    """
+                    view.evaluateJavaScript(advanceScript) { [weak self] nextResult, nextError in
+                        guard let self, self.generation == requestGeneration,
+                              self.activeVideoID == videoId,
+                              self.capturedGeneration != requestGeneration else { return }
+                        if nextError == nil, (nextResult as? String) == "advanced" {
+                            self.playerWatchdogAttempts = 0
+                            AppLog.player("website session: advanced MWEB ad rule for " + videoId)
+                            self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration)
+                        } else {
+                            AppLog.player("website session: MWEB ad rules exhausted for " + videoId)
+                            self.finish(
+                                .failure(CaptureError.unplayable(status)),
+                                generation: requestGeneration,
+                                keepPage: false
+                            )
+                        }
+                    }
                     return
                 }
                 if error == nil, (result as? String) == "active" {
