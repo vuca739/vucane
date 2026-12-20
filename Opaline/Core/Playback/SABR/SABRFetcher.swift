@@ -101,10 +101,7 @@ final class SABRFetcher {
         seekRetryCount: Int = 0,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        lock.lock()
-        let stopped = self.stopped
-        let wait = backoffUntil.timeIntervalSinceNow
-        lock.unlock()
+        let (stopped, wait) = fetchGateState()
         guard !stopped else {
             completion(.failure(SABRError.stalled))
             return
@@ -134,6 +131,12 @@ final class SABRFetcher {
             ),
             completion: completion
         )
+    }
+
+    private func fetchGateState() -> (stopped: Bool, wait: TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (self.stopped, backoffUntil.timeIntervalSinceNow)
     }
 
     private func send(
