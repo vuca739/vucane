@@ -43,15 +43,15 @@ extension HLSPlaylistLoader {
                 return true
             }
             redirectRequest.setValue(
-                "bytes=\\(range.offset)-\\(range.end)",
+                "bytes=\(range.offset)-\(range.end)",
                 forHTTPHeaderField: HTTPHeader.range
             )
             AppLog.hls(
-                "range redirect offset=\\(range.offset) length=\\(range.length) "
-                    + "to=\\(source.url.host ?? "media")"
+                "range redirect offset=\(range.offset) length=\(range.length) "
+                    + "to=\(source.url.host ?? "media")"
             )
         } else {
-            AppLog.hls("media metadata redirect to=\\(source.url.host ?? "media")")
+            AppLog.hls("media metadata redirect to=\(source.url.host ?? "media")")
         }
 
         // Apple's HLS resource-loader contract accepts redirects for media
