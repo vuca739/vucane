@@ -145,15 +145,18 @@ extension VisitorIdentityProvider {
         callbacks.forEach { $0(value) }
     }
 
-    func store(_ value: String, for key: String) {
+    @discardableResult
+    func store(_ value: String, for key: String) -> Bool {
         lock.lock()
         // Innertube includes responseContext.visitorData when it has issued
         // or refreshed an identity. Match Morphe's fetched-time semantics,
         // including when YouTube reaffirms the same opaque value.
+        let changed = cache[key]?.visitorData != value
         cache[key] = CacheEntry(visitorData: value, fetchedAt: Date())
         retryAfter.removeValue(forKey: key)
         persistCacheLocked()
         lock.unlock()
+        return changed
     }
 
     func discard(_ key: String) {
