@@ -21,7 +21,7 @@ final class FallbackChainSource: VideoSource {
     /// A bot-checked client may be retried once at the end of the chain, as in
     /// Morphe. This is per video so a failed retry cannot create a loop.
     private var retriedBotCheckVideos = Set<String>()
-    private var currentVideoID: String?
+    private var currentVideoId: String?
     /// The step answering playback and quality questions right now.
     private(set) var active: VideoSource?
     private(set) var activeIndex = 0
@@ -45,11 +45,11 @@ final class FallbackChainSource: VideoSource {
         cancellation: CancellationToken?,
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
-        if let currentVideoID, currentVideoID != videoId {
-            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: currentVideoID)
+        if let currentVideoId, currentVideoId != videoId {
+            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: currentVideoId)
         }
-        currentVideoID = videoId
-        retriedBotCheckVideos.remove(videoId)
+        currentVideoId = videoId
+        retriedBotCheckVideos.removeAll()
         VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
         attempt(
             from: 0, videoId: videoId, cancellation: cancellation, completion: completion
@@ -121,10 +121,10 @@ final class FallbackChainSource: VideoSource {
     }
 
     func releaseResources() {
-        if let currentVideoID {
-            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: currentVideoID)
+        if let currentVideoId {
+            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: currentVideoId)
         }
-        currentVideoID = nil
+        currentVideoId = nil
         built.values.forEach { $0.releaseResources() }
         built.removeAll()
         active = nil
