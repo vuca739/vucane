@@ -18,6 +18,12 @@ struct SABRSegmentRequest {
     var isInit: Bool { initRange != nil }
 }
 
+private struct SABRRetryState {
+    let protectionRetryCount: Int
+    let redirectCount: Int
+    let seekRetryCount: Int
+}
+
 /// Fetches SABR media one segment at a time.
 ///
 /// Each player segment request becomes one `VideoPlaybackAbrRequest`.
@@ -109,9 +115,11 @@ final class SABRFetcher {
             retryAfterBackoff(
                 request,
                 wait: wait,
-                protectionRetryCount: protectionRetryCount,
-                redirectCount: redirectCount,
-                seekRetryCount: seekRetryCount,
+                retryState: SABRRetryState(
+                    protectionRetryCount: protectionRetryCount,
+                    redirectCount: redirectCount,
+                    seekRetryCount: seekRetryCount
+                ),
                 completion: completion
             )
             return
@@ -126,26 +134,6 @@ final class SABRFetcher {
             ),
             completion: completion
         )
-    }
-
-    private func retryAfterBackoff(
-        _ request: SABRSegmentRequest,
-        wait: TimeInterval,
-        protectionRetryCount: Int,
-        redirectCount: Int,
-        seekRetryCount: Int,
-        completion: @escaping (Result<Data, Error>) -> Void
-    ) {
-        DispatchQueue.global(qos: .userInitiated)
-            .asyncAfter(deadline: .now() + wait) { [weak self] in
-                self?.fetch(
-                    request,
-                    protectionRetryCount: protectionRetryCount,
-                    redirectCount: redirectCount,
-                    seekRetryCount: seekRetryCount,
-                    completion: completion
-                )
-            }
     }
 
     private func send(
@@ -266,5 +254,25 @@ final class SABRFetcher {
             sendsCookies: false,
             isPlayback: true
         )
+    }
+}
+
+private extension SABRFetcher {
+    func retryAfterBackoff(
+        _ request: SABRSegmentRequest,
+        wait: TimeInterval,
+        retryState: SABRRetryState,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) {
+        DispatchQueue.global(qos: .userInitiated)
+            .asyncAfter(deadline: .now() + wait) { [weak self] in
+                self?.fetch(
+                    request,
+                    protectionRetryCount: retryState.protectionRetryCount,
+                    redirectCount: retryState.redirectCount,
+                    seekRetryCount: retryState.seekRetryCount,
+                    completion: completion
+                )
+            }
     }
 }
