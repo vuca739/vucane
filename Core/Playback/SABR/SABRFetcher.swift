@@ -458,9 +458,9 @@ final class SABRFetcher {
         return true
     }
 
-    /// Records protection status across both media tracks, matching Morphe's
-    /// session lifecycle: an initial pending status is only tolerated when the
-    /// server first signalled that it was waiting for session ads.
+    /// Records protection status across both media tracks. Morphe rejects an
+    /// initial pending status even when the response also carries ad backoff;
+    /// backoff delays the next request but does not attest the page-bound session.
     func recordStreamProtectionStatus(
         _ status: Int,
         sessionGeneration expectedGeneration: Int
@@ -471,7 +471,7 @@ final class SABRFetcher {
             return (false, false, false)
         }
         let isInitialPending = lastStreamProtectionStatus == nil && status == 2
-        let shouldFailInitialPending = isInitialPending && !adsInSession
+        let shouldFailInitialPending = isInitialPending
         lastStreamProtectionStatus = status
         return (isInitialPending, shouldFailInitialPending, true)
     }
