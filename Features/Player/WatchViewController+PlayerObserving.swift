@@ -156,15 +156,29 @@ extension WatchViewController {
                 + " code=\(code)"
         )
         logUnderlyingError(nsError)
+        let underlying = nsError?.userInfo[NSUnderlyingErrorKey] as? NSError
+        // AVPlayer reports this media-data failure as -11828, while older
+        // devices expose the decoder's OSStatus -12847 underneath it. This
+        // item never reaches readyToPlay, so the normal error-log recovery
+        // callback cannot advance the source chain on its own.
+        let isMediaDataLoadFailure = domain == AVFoundationErrorDomain
+            && code == -11_828
+        let isDecoderBadData = underlying?.domain == NSOSStatusErrorDomain
+            && underlying?.code == -12_847
         if code == -12_660
-            || domain == "CoreMediaErrorDomain" {
+            || domain == "CoreMediaErrorDomain"
+            || isMediaDataLoadFailure
+            || isDecoderBadData {
             hasSeenPlaybackError = true
-            if !isRecoveringPlayback {
-                AppLog.player(
-                    "player failure — scheduling recovery"
-                )
-                recoverPlayback()
-            }
+            // The failing item did not become ready, so release the recovery
+            // gate and let the bounded chain move on to a different source.
+            isRecoveringPlayback = false
+            pendingRecoverySeek = false
+            AppLog.player(
+                "player failure — advancing playback source; "
+                    + "mediaData=\(isMediaDataLoadFailure), decoderBadData=\(isDecoderBadData)"
+            )
+            recoverPlayback(advanceToNextSource: true)
         }
     }
 
