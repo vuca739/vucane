@@ -63,6 +63,39 @@ extension InnertubeVideoSource {
                     }
                     return
                 }
+                if !token.isEmpty, sabr?.websiteSession != nil {
+                    // A real UMP part 46 token: the server wants /player called
+                    // again *with* it. Swapping in a fresh website session
+                    // alone ignores the token, so the new stream asks for the
+                    // same reload again until the retry budget runs out. Use
+                    // the token against the TV client instead and retire the
+                    // website session; if that fails, fall back to a new one.
+                    self.apiClient.fetchReloadedDirectPlayback(
+                        videoId: videoId,
+                        client: self.client,
+                        poToken: self.sabrPoTokenValue,
+                        visitorData: request.info.visitorData,
+                        reloadPlaybackToken: token,
+                        cancellationToken: nil
+                    ) { result in
+                        switch result {
+                        case .success(let info):
+                            AppLog.player("sabr reload: using TV player response with server token")
+                            sabr?.websiteSession = nil
+                            done(.success((info, self.sabrPoTokenValue, nil)))
+                        case .failure:
+                            WebsiteSessionCapture.shared.fetch(videoId: videoId, forceRefresh: true) { result in
+                                switch result {
+                                case .success(let session):
+                                    done(.success((request.info, session.poToken.base64EncodedString(), session)))
+                                case .failure(let error):
+                                    done(.failure(error))
+                                }
+                            }
+                        }
+                    }
+                    return
+                }
                 if sabr?.websiteSession != nil {
                     WebsiteSessionCapture.shared.fetch(videoId: videoId, forceRefresh: true) { result in
                         switch result {
