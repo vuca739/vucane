@@ -22,82 +22,51 @@ extension HLSPlaylistLoader {
         _ request: AVAssetResourceLoadingRequest,
         source: RangeSource
     ) -> Bool {
-        guard let dataRequest = request.dataRequest,
-              let range = requestedRange(for: dataRequest, source: source) else {
-            finishMetadataOnlyRequest(request, source: source)
-            return true
-        }
-        var urlRequest = URLRequest(url: source.url)
-        urlRequest.httpMethod = "GET"
-        urlRequest.timeoutInterval = 25
+        // HLS media segments are special: AVFoundation may reject bytes
+        // supplied through respond(with:) with CoreMedia -12881. For media
+        // resources, hand the actual HTTPS URL back to AVFoundation instead.
+        // Keep playlists on the custom scheme; only registered media tracks
+        // reach this method.
+        var redirectRequest = URLRequest(url: source.url)
+        redirectRequest.httpMethod = "GET"
+        redirectRequest.timeoutInterval = 25
         source.headers.forEach {
-            urlRequest.setValue($1, forHTTPHeaderField: $0)
+            redirectRequest.setValue($1, forHTTPHeaderField: $0)
         }
-        urlRequest.setValue(
-            "bytes=\(range.offset)-\(range.end)",
-            forHTTPHeaderField: HTTPHeader.range
-        )
-        let identifier = ObjectIdentifier(request)
-        activeRangeRequests.insert(identifier)
-        AppLog.hls(
-            "range start id=\(identifier) offset=\(range.offset) "
-                + "length=\(range.length)"
-        )
-        let completion = rangeCompletionHandler(
-            identifier: identifier,
-            request: request,
-            source: source,
-            range: range
-        )
-        let task = rangeSession.dataTask(
-            with: urlRequest,
-            completionHandler: completion
-        )
-        rangeTasks[identifier] = task
-        task.resume()
-        return true
-    }
 
-    private func rangeCompletionHandler(
-        identifier: ObjectIdentifier,
-        request: AVAssetResourceLoadingRequest,
-        source: RangeSource,
-        range: ByteRange
-    ) -> (Data?, URLResponse?, Error?) -> Void {
-        // Retain the AVAssetResourceLoadingRequest until URLSession completes.
-        // AVFoundation may otherwise release the delegate callback's request
-        // after shouldWaitForLoadingOfRequestedResource returns.
-        { [weak self] data, response, error in
-            guard let self else {
-                return
+        if let dataRequest = request.dataRequest {
+            guard let range = requestedRange(for: dataRequest, source: source) else {
+                request.finishLoading(with: rangeError(
+                    code: -1,
+                    message: "Invalid media byte range"
+                ))
+                return true
             }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            AppLog.hls(
-                "range callback id=\(identifier) HTTP=\(status) "
-                    + "bytes=\(data?.count ?? 0) "
-                    + "error=\(error?.localizedDescription ?? "none")"
+            redirectRequest.setValue(
+                "bytes=\\(range.offset)-\\(range.end)",
+                forHTTPHeaderField: HTTPHeader.range
             )
-            self.loaderQueue.async {
-                // A cancellation removes the ID before cancelling the task.
-                // Its eventual URLSession completion must not finish a request
-                // that AVFoundation has already cancelled.
-                guard self.activeRangeRequests.remove(identifier) != nil else {
-                    AppLog.hls("range callback ignored after cancellation id=\(identifier)")
-                    return
-                }
-                self.rangeTasks.removeValue(forKey: identifier)
-                self.finishRangeRequest(
-                    request,
-                    context: RangeResponseContext(
-                        source: source,
-                        range: range,
-                        data: data,
-                        response: response,
-                        error: error
-                    )
-                )
-            }
+            AppLog.hls(
+                "range redirect offset=\\(range.offset) length=\\(range.length) "
+                    + "to=\\(source.url.host ?? "media")"
+            )
+        } else {
+            AppLog.hls("media metadata redirect to=\\(source.url.host ?? "media")")
         }
+
+        // Apple's HLS resource-loader contract accepts redirects for media
+        // segments. It does not accept app-supplied segment bytes. Supply the
+        // 302 response together with the destination request, then let
+        // AVFoundation perform the HTTPS request and manage its buffering.
+        request.redirect = redirectRequest
+        request.response = HTTPURLResponse(
+            url: source.url,
+            statusCode: 302,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Location": source.url.absoluteString]
+        )
+        request.finishLoading()
+        return true
     }
 
     func cancelRangeRequest(_ request: AVAssetResourceLoadingRequest) {
