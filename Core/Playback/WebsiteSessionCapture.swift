@@ -49,6 +49,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private var activeWaiters: [(Result<WebsiteSessionSnapshot, Error>) -> Void] = []
     private var webView: WKWebView?
     private var generation = 0
+    private var playerWatchdogAttempts = 0
+    private var capturedGeneration: Int?
 
     private override init() { super.init() }
 
@@ -134,11 +136,14 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         activeVideoID = videoId
         activeWaiters = queuedWaiters.removeValue(forKey: videoId) ?? []
         generation += 1
+        playerWatchdogAttempts = 0
+        capturedGeneration = nil
         let requestGeneration = generation
 
         if let view = webView {
             loadVideoInExistingPage(videoId, webView: view, generation: requestGeneration)
             scheduleTimeout(videoId: videoId, generation: requestGeneration)
+            schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration)
             return
         }
 
@@ -183,6 +188,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             view.load(request)
         }
         scheduleTimeout(videoId: videoId, generation: requestGeneration)
+        schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration)
         AppLog.player("website session: opening isolated MWEB page for " + videoId)
     }
 
@@ -201,6 +207,42 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             guard let self, self.generation == requestGeneration,
                   self.activeVideoID == videoId else { return }
             self.finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: false)
+        }
+    }
+
+    /// Recovers a page whose player did not emit a SABR request, without rebuilding WKWebView.
+    private func schedulePlayerWatchdog(videoId: String, generation requestGeneration: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, self.generation == requestGeneration,
+                  self.activeVideoID == videoId,
+                  self.capturedGeneration != requestGeneration,
+                  let view = self.webView else { return }
+            guard self.playerWatchdogAttempts < 2 else { return }
+            self.playerWatchdogAttempts += 1
+            let attempt = self.playerWatchdogAttempts
+            let script = """
+            (function () {
+              var id = '\(videoId)';
+              var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+              if (!p || !p.loadVideoById) return 'no-player';
+              try {
+                var d = p.getVideoData && p.getVideoData();
+                if (!d || d.video_id !== id) p.loadVideoById(id);
+                if (p.mute) p.mute();
+                if (p.playVideo) p.playVideo();
+                return 'restarted';
+              } catch (_) { return 'error'; }
+            })();
+            """
+            view.evaluateJavaScript(script) { [weak self] result, error in
+                guard let self, self.generation == requestGeneration,
+                      self.activeVideoID == videoId,
+                      self.capturedGeneration != requestGeneration else { return }
+                AppLog.player("website session: player watchdog attempt "
+                    + String(attempt) + " for " + videoId
+                    + (error == nil ? " -> " + String(describing: result ?? "nil") : " failed"))
+                self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration)
+            }
         }
     }
 
@@ -282,6 +324,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
               !clientVersion.isEmpty else { return }
 
         let captureGeneration = generation
+        capturedGeneration = captureGeneration
         webView?.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
             DispatchQueue.main.async {
             guard let self, self.generation == captureGeneration,
