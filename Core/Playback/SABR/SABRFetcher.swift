@@ -471,7 +471,7 @@ final class SABRFetcher {
             return (false, false, false)
         }
         let isInitialPending = lastStreamProtectionStatus == nil && status == 2
-        let shouldFailInitialPending = isInitialPending && !adsInSession
+        let shouldFailInitialPending = isInitialPending
         lastStreamProtectionStatus = status
         return (isInitialPending, shouldFailInitialPending, true)
     }
