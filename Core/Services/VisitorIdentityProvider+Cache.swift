@@ -147,14 +147,12 @@ extension VisitorIdentityProvider {
 
     func store(_ value: String, for key: String) {
         lock.lock()
-        // Merely seeing the same Visitor ID in another player response does
-        // not make it a newly issued identity. Preserve its original age so
-        // Morphe's 60-second bot-check grace period is measured correctly.
-        if cache[key]?.visitorData != value {
-            cache[key] = CacheEntry(visitorData: value, fetchedAt: Date())
-            persistCacheLocked()
-        }
+        // Innertube includes responseContext.visitorData when it has issued
+        // or refreshed an identity. Match Morphe's fetched-time semantics,
+        // including when YouTube reaffirms the same opaque value.
+        cache[key] = CacheEntry(visitorData: value, fetchedAt: Date())
         retryAfter.removeValue(forKey: key)
+        persistCacheLocked()
         lock.unlock()
     }
 
