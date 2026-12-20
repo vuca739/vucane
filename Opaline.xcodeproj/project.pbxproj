@@ -54,6 +54,7 @@
 				"Opaline/Core/Playback/SABR/SABRSegmentCollector.swift",
 				"OpalineOpenIn",
 				"scripts/make_icon.swift",
+				"scripts/make_app_icon.swift",
 				"scripts/youtube_link_parser_checks.swift",
 				"scripts/square_composer_icon.swift",
 				"Makefile",
