@@ -451,7 +451,9 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
             guard let self, self.generation == requestGeneration,
                   self.activeVideoID == videoId else { return }
-            self.finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: true)
+            // Morphe retires a page that did not produce a session before its deadline.
+            // Keeping a timed-out renderer can poison the next video's BotGuard/SABR capture.
+            self.finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: false)
         }
     }
 
