@@ -18,6 +18,7 @@ enum HLSGenerator {
     struct SidxHeader {
         let timescale: UInt32
         let referenceCount: Int
+        let firstOffset: Int64
         let referencesStart: Int
     }
 
