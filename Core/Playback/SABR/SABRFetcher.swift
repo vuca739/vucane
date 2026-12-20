@@ -482,7 +482,7 @@ final class SABRFetcher {
         )
     }
 
-    private func httpRequest(for request: SABRSegmentRequest) -> (request: HTTPRequest, sessionGeneration: Int) {
+    private func httpRequest(for request: SABRSegmentRequest) -> (request: HTTPRequest, websiteSessionID: UUID?, sessionGeneration: Int) {
         let state = stateFor(request)
         var headers = state.identity.streamHeadersOverride
             ?? state.identity.client.streamHeaders(visitorData: state.identity.visitorData)
@@ -512,6 +512,6 @@ final class SABRFetcher {
             sendsCookies: false,
             isPlayback: true
         )
-        return (httpRequest, state.sessionGeneration)
+        return (httpRequest, state.websiteSessionID, state.sessionGeneration)
     }
 }
