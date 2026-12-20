@@ -21,7 +21,6 @@ final class FallbackChainSource: VideoSource {
     /// Stable operation identity shared by every source attempt in this chain.
     private var currentPlaybackID: UUID?
     private var currentCancellationToken: CancellationToken?
-    private var currentVideoId: String?
     /// A rejected visitor identity can be retried only once for an operation.
     private var didRetryBotCheck = false
     /// The step answering playback and quality questions right now.
@@ -56,7 +55,6 @@ final class FallbackChainSource: VideoSource {
         let playbackID = operationToken.identifier
         currentPlaybackID = playbackID
         currentCancellationToken = operationToken
-        currentVideoId = videoId
         didRetryBotCheck = false
         VisitorIdentityProvider.shared.clearPendingBotCheck(playbackID: playbackID)
         attempt(
@@ -145,7 +143,6 @@ final class FallbackChainSource: VideoSource {
         }
         currentPlaybackID = nil
         currentCancellationToken = nil
-        currentVideoId = nil
         didRetryBotCheck = false
         built.values.forEach { $0.releaseResources() }
         built.removeAll()
@@ -237,6 +234,7 @@ final class FallbackChainSource: VideoSource {
         didRetryBotCheck = true
         let retryStep = steps[retryIndex]
         let retrySource = source(for: retryStep)
+        retrySource.releaseResources()
         active = retrySource
         activeIndex = retryIndex
         AppLog.player(
