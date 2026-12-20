@@ -98,13 +98,14 @@ extension InnertubeClient {
     ) {
         let result = result.map { $0.fillingVisitorData(request.visitorData) }
 
-        // Morphe tracks LOGIN_REQUIRED on signed-out requests separately from
-        // real account failures. Keep a newly issued visitor identity, but
-        // discard the exact cached identity after its 60-second grace period.
+        // Keep the signed-out LOGIN_REQUIRED tied to this video until the
+        // fallback chain knows whether another anonymous client can play it.
+        // Immediate eviction would rotate fresh IDs on age-restricted videos.
         if hitBotCheck, request.token.isEmpty {
-            VisitorIdentityProvider.shared.discardBotCheckedVisitorData(
-                request.visitorData,
-                for: request.client
+            VisitorIdentityProvider.shared.noteBotCheckedVisitorData(
+                videoId: request.videoId,
+                client: request.client,
+                visitorData: request.visitorData
             )
         }
 
