@@ -387,9 +387,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
       };
       function isBotGuardDone(url) {
         return typeof url === 'string' &&
-          (/\\/api\\/jnn\\/v1\\/GenerateIT/.test(url) || /\\/youtubei\\/v1\\/att\\/log/.test(url));
+          (url.indexOf('/api/jnn/v1/GenerateIT') >= 0 || url.indexOf('/youtubei/v1/att/log') >= 0);
       }
       function restartAfterBotGuard() {
+        if (window.__opalineBotGuardRestarted) return;
+        window.__opalineBotGuardRestarted = true;
         setTimeout(function () {
           var id = currentVideo();
           var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
