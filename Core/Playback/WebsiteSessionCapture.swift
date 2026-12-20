@@ -43,6 +43,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     private let cacheLock = NSLock()
     private var cache: [String: CachedSession] = [:]
+    /// Latest UMP stream-protection status observed for each captured website session.
+    private var streamProtectionStates: [String: Int] = [:]
     private var queue: [String] = []
     private var queuedWaiters: [String: [(Result<WebsiteSessionSnapshot, Error>) -> Void]] = [:]
     private var activeVideoID: String?
@@ -115,12 +117,29 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         }
     }
 
+    /// Records the server's attestation lifecycle for the video-bound MWEB session.
+    /// 1 = attested, 2 = attestation pending, 3 = fresh attestation required.
+    func noteStreamProtectionStatus(videoId: String, status: Int) {
+        guard (1...3).contains(status) else { return }
+        cacheLock.lock()
+        streamProtectionStates[videoId] = status
+        cacheLock.unlock()
+        let label: String
+        switch status {
+        case 1: label = "attested"
+        case 2: label = "pending"
+        default: label = "required"
+        }
+        AppLog.player("website session stream protection: " + videoId + " -> " + label)
+    }
+
     /// Retires a website session that the SABR server explicitly rejected.
     /// The next playback must mint a fresh page-bound session, not reuse this one.
     func invalidate(videoId: String) {
         DispatchQueue.main.async {
             self.cacheLock.lock()
             self.cache[videoId] = nil
+            self.streamProtectionStates[videoId] = nil
             self.cacheLock.unlock()
             if self.activeVideoID == nil {
                 self.discardWebView()
@@ -180,6 +199,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         DispatchQueue.main.async {
             self.cacheLock.lock()
             self.cache.removeAll()
+            self.streamProtectionStates.removeAll()
             self.cacheLock.unlock()
             self.discardWebView()
             let error = CaptureError.reset
