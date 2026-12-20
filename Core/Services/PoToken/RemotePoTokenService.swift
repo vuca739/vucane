@@ -209,8 +209,18 @@ final class RemotePoTokenService: PoTokenProvider {
     private func cachedToken(for identifier: String) -> String? {
         lock.lock()
         defer { lock.unlock() }
-        guard let entry = cache[identifier],
-              Date().timeIntervalSince(entry.minted) < Self.tokenTTL else {
+        guard let entry = cache[identifier] else {
+            // A cold app cache cannot know how old the provider's server-side
+            // entry is. Force a fresh mint rather than accepting an opaque
+            // multi-hour token from a previous app process.
+            bypassProviderCache.insert(identifier)
+            return nil
+        }
+        guard Date().timeIntervalSince(entry.minted) < Self.tokenTTL else {
+            cache.removeValue(forKey: identifier)
+            // The provider has its own longer cache (often hours). Expiring
+            // only the iOS cache would otherwise fetch the same stale token.
+            bypassProviderCache.insert(identifier)
             return nil
         }
         return entry.token
