@@ -55,13 +55,14 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private let cacheLock = NSLock()
     private var cache: [String: CachedSession] = [:]
     /// Morphe remembers the last MWEB ad rule accepted by the stream server.
-    private let adRuleLock = NSLock()
-    private var preferredAdRuleIndex = 0
+    /// All MWEB pages use the same client, so a server-accepted ad rule is shared by both workers.
+    private static let adRuleLock = NSLock()
+    private static var preferredAdRuleIndex = 0
 
     private func currentAdRuleIndex() -> Int {
-        adRuleLock.lock()
-        defer { adRuleLock.unlock() }
-        return preferredAdRuleIndex
+        Self.adRuleLock.lock()
+        defer { Self.adRuleLock.unlock() }
+        return Self.preferredAdRuleIndex
     }
     /// Timestamped UMP protection state, scoped to the captured video session.
     private struct StreamProtectionState {
@@ -90,7 +91,63 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private var pageAttested = false
     private var idlePageCloseWorkItem: DispatchWorkItem?
 
+    /// Morphe permits two independent website pages. Each worker owns one WKWebView,
+    /// its queue, cache and page generation, preventing simultaneous captures from
+    /// overwriting one another's JavaScript bridge state.
+    private var isPoolWorker = false
+    private lazy var pageWorkers: [WebsiteSessionCapture] = [
+        WebsiteSessionCapture(poolWorker: true),
+        WebsiteSessionCapture(poolWorker: true)
+    ]
+    private var nextPoolWorkerIndex = 0
+
     private override init() { super.init() }
+
+    private convenience init(poolWorker: Bool) {
+        self.init()
+        isPoolWorker = poolWorker
+    }
+
+    private func pageWorker(for videoId: String) -> WebsiteSessionCapture {
+        if let existing = pageWorkers.first(where: { $0.owns(videoId: videoId) }) {
+            return existing
+        }
+        let index = pageWorkers.indices.min { lhs, rhs in
+            let left = pageWorkers[lhs].pendingCaptureCount
+            let right = pageWorkers[rhs].pendingCaptureCount
+            if left == right {
+                return lhs == nextPoolWorkerIndex
+            }
+            return left < right
+        } ?? 0
+        nextPoolWorkerIndex = (index + 1) % pageWorkers.count
+        return pageWorkers[index]
+    }
+
+    private var pendingCaptureCount: Int {
+        (activeVideoID == nil ? 0 : 1) + queue.count
+    }
+
+    private func owns(videoId: String) -> Bool {
+        guard isPoolWorker else { return false }
+        if activeVideoID == videoId || queuedWaiters[videoId] != nil {
+            return true
+        }
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return cache[videoId] != nil
+    }
+
+    private func ownsRetainedPage(videoId: String) -> Bool {
+        isPoolWorker && retainedPageVideoID == videoId
+    }
+
+    private func owns(sessionID: UUID, videoId: String) -> Bool {
+        guard isPoolWorker else { return false }
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return cache[videoId]?.value.sessionID == sessionID
+    }
 
     func start(videoId: String) { fetch(videoId: videoId) { _ in } }
 
@@ -98,6 +155,14 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     func warmUp() { start(videoId: "jNQXAC9IVRw") }
 
     func cachedSession(for videoId: String) -> WebsiteSessionSnapshot? {
+        if !isPoolWorker {
+            for worker in pageWorkers {
+                if let session = worker.cachedSession(for: videoId) {
+                    return session
+                }
+            }
+            return nil
+        }
         cacheLock.lock()
         defer { cacheLock.unlock() }
         // A status-3 session needs a new page-bound attestation, not another
@@ -123,6 +188,14 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                completion: @escaping (Result<WebsiteSessionSnapshot, Error>) -> Void) {
         guard videoId.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else {
             completion(.failure(CaptureError.invalidVideoID))
+            return
+        }
+        guard isPoolWorker else {
+            DispatchQueue.main.async {
+                self.pageWorker(for: videoId).fetch(
+                    videoId: videoId, forceRefresh: forceRefresh, completion: completion
+                )
+            }
             return
         }
         DispatchQueue.main.async {
@@ -172,6 +245,16 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     /// has completed, so the page is normally idle rather than active.
     func fetchNextAdRule(videoId: String,
                          completion: @escaping (Result<WebsiteSessionSnapshot, Error>) -> Void) {
+        guard isPoolWorker else {
+            DispatchQueue.main.async {
+                guard let worker = self.pageWorkers.first(where: { $0.ownsRetainedPage(videoId: videoId) }) else {
+                    completion(.failure(CaptureError.noPageForAdRuleRetry))
+                    return
+                }
+                worker.fetchNextAdRule(videoId: videoId, completion: completion)
+            }
+            return
+        }
         DispatchQueue.main.async {
             self.cacheLock.lock()
             let hasCachedSession = self.cache[videoId] != nil
@@ -231,6 +314,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     /// 1 = attested, 2 = attestation pending, 3 = fresh attestation required.
     func noteStreamProtectionStatus(videoId: String, sessionID: UUID, status: Int) {
         guard (1...3).contains(status) else { return }
+        guard isPoolWorker else {
+            pageWorkers.first(where: { $0.owns(sessionID: sessionID, videoId: videoId) })?
+                .noteStreamProtectionStatus(videoId: videoId, sessionID: sessionID, status: status)
+            return
+        }
         cacheLock.lock()
         // Ignore delayed UMP responses from an older capture of the same video.
         guard let session = cache[videoId]?.value, session.sessionID == sessionID else {
@@ -244,14 +332,14 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         cacheLock.unlock()
         // A confirmed stream makes its ad rule the first choice next time.
         // A rejected rule advances the preference just as Morphe does.
-        adRuleLock.lock()
+        Self.adRuleLock.lock()
         if status == 1, session.adRuleIndex < Self.mobileAdRuleCount {
-            preferredAdRuleIndex = session.adRuleIndex
-        } else if status == 3, session.adRuleIndex == preferredAdRuleIndex {
-            preferredAdRuleIndex = session.adRuleIndex >= Self.mobileAdRuleCount
+            Self.preferredAdRuleIndex = session.adRuleIndex
+        } else if status == 3, session.adRuleIndex == Self.preferredAdRuleIndex {
+            Self.preferredAdRuleIndex = session.adRuleIndex >= Self.mobileAdRuleCount
                 ? 0 : session.adRuleIndex + 1
         }
-        adRuleLock.unlock()
+        Self.adRuleLock.unlock()
         DispatchQueue.main.async {
             if status == 1 {
                 self.pageAttested = true
@@ -273,6 +361,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     /// Retires a website session that the SABR server explicitly rejected.
     /// The next playback must mint a fresh page-bound session, not reuse this one.
     func invalidate(videoId: String, sessionID: UUID) {
+        guard isPoolWorker else {
+            pageWorkers.first(where: { $0.owns(sessionID: sessionID, videoId: videoId) })?
+                .invalidate(videoId: videoId, sessionID: sessionID)
+            return
+        }
         DispatchQueue.main.async {
             self.cacheLock.lock()
             guard self.cache[videoId]?.value.sessionID == sessionID else {
@@ -399,6 +492,15 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     }
 
     func reset() {
+        guard isPoolWorker else {
+            DispatchQueue.main.async {
+                Self.adRuleLock.lock()
+                Self.preferredAdRuleIndex = 0
+                Self.adRuleLock.unlock()
+                self.pageWorkers.forEach { $0.reset() }
+            }
+            return
+        }
         DispatchQueue.main.async {
             self.cacheLock.lock()
             self.cache.removeAll()
