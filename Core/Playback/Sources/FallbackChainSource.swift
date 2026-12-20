@@ -4,7 +4,7 @@ import Foundation
 /// loads wins, and a failure moves to the next one.
 ///
 /// Quality and audio-track questions are delegated to whichever step is
-/// playing, so the player shell keeps talking to a single `VideoSource` and
+/// playing, so the player shell keeps talking to a single VideoSource and
 /// never learns that there is a chain at all.
 final class FallbackChainSource: VideoSource {
     private static let exhaustedError = NSError(
@@ -18,6 +18,10 @@ final class FallbackChainSource: VideoSource {
     /// Sources already built, by step id — a step is built once per video and
     /// reused if the chain comes back to it.
     private var built: [String: VideoSource] = [:]
+    /// A bot-checked client may be retried once at the end of the chain, as in
+    /// Morphe. This is per video so a failed retry cannot create a loop.
+    private var retriedBotCheckVideos = Set<String>()
+    private var currentVideoID: String?
     /// The step answering playback and quality questions right now.
     private(set) var active: VideoSource?
     private(set) var activeIndex = 0
@@ -41,6 +45,12 @@ final class FallbackChainSource: VideoSource {
         cancellation: CancellationToken?,
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
+        if let currentVideoID, currentVideoID != videoId {
+            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: currentVideoID)
+        }
+        currentVideoID = videoId
+        retriedBotCheckVideos.remove(videoId)
+        VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
         attempt(
             from: 0, videoId: videoId, cancellation: cancellation, completion: completion
         )
@@ -111,6 +121,10 @@ final class FallbackChainSource: VideoSource {
     }
 
     func releaseResources() {
+        if let currentVideoID {
+            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: currentVideoID)
+        }
+        currentVideoID = nil
         built.values.forEach { $0.releaseResources() }
         built.removeAll()
         active = nil
@@ -136,10 +150,15 @@ final class FallbackChainSource: VideoSource {
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
         guard index < steps.count else {
-            completion(.failure(Self.exhaustedError))
+            retryAfterBotCheckIfNeeded(
+                videoId: videoId,
+                cancellation: cancellation,
+                completion: completion
+            )
             return
         }
         guard cancellation?.isCancelled != true else {
+            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
             return
         }
         let step = steps[index]
@@ -153,6 +172,7 @@ final class FallbackChainSource: VideoSource {
             self?.stepFinished(
                 result,
                 step: step,
+                source: source,
                 index: index,
                 videoId: videoId,
                 cancellation: cancellation,
@@ -161,15 +181,73 @@ final class FallbackChainSource: VideoSource {
         }
     }
 
+    private func retryAfterBotCheckIfNeeded(
+        videoId: String,
+        cancellation: CancellationToken?,
+        completion: @escaping (Result<PreparedPlayback, Error>) -> Void
+    ) {
+        guard !retriedBotCheckVideos.contains(videoId),
+              let identityKey = VisitorIdentityProvider.shared.consumeRetryableBotCheck(
+                videoId: videoId
+              ) else {
+            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
+            completion(.failure(Self.exhaustedError))
+            return
+        }
+
+        guard let retryIndex = steps.firstIndex(where: { step in
+            guard let candidate = built[step.id] as? InnertubeVideoSource else {
+                return false
+            }
+            return candidate.client.visitorIdentityKey == identityKey
+        }), let retryStep = steps[safe: retryIndex] else {
+            AppLog.player("chain: bot-checked client has no reusable iOS playback source")
+            completion(.failure(Self.exhaustedError))
+            return
+        }
+
+        retriedBotCheckVideos.insert(videoId)
+        let retrySource = source(for: retryStep)
+        active = retrySource
+        activeIndex = retryIndex
+        AppLog.player(
+            "chain: retrying \(retryStep.id) once with a fresh visitor identity"
+        )
+        retrySource.loadPlayback(
+            videoId: videoId,
+            cancellation: cancellation
+        ) { result in
+            switch result {
+            case .success:
+                completion(result)
+            case .failure(let error):
+                AppLog.player(
+                    "chain: fresh-identity retry failed (\(error.localizedDescription))"
+                )
+                VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
+                completion(.failure(Self.exhaustedError))
+            }
+        }
+    }
+
     // swiftlint:disable:next function_parameter_count
     private func stepFinished(
         _ result: Result<PreparedPlayback, Error>,
         step: PlaybackStep,
+        source: VideoSource,
         index: Int,
         videoId: String,
         cancellation: CancellationToken?,
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
+        if case .success = result {
+            resolvePendingBotCheck(
+                videoId: videoId,
+                successfulSource: source
+            )
+            completion(result)
+            return
+        }
         guard case .failure(let error) = result else {
             completion(result)
             return
@@ -182,6 +260,25 @@ final class FallbackChainSource: VideoSource {
                 cancellation: cancellation,
                 completion: completion
             )
+        }
+    }
+
+    private func resolvePendingBotCheck(
+        videoId: String,
+        successfulSource: VideoSource
+    ) {
+        guard let innertubeSource = successfulSource as? InnertubeVideoSource else {
+            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
+            return
+        }
+        switch innertubeSource.client.authorization {
+        case .anonymous:
+            VisitorIdentityProvider.shared.resolveBotCheckAfterAnonymousPlayback(
+                videoId: videoId,
+                successfulClientIdentityKey: innertubeSource.client.visitorIdentityKey
+            )
+        case .bearer:
+            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
         }
     }
 
