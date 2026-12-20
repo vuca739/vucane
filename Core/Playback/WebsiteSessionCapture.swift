@@ -29,7 +29,7 @@ struct WebsiteSessionSnapshot {
     }
 }
 
-final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKHTTPCookieStoreObserver {
     static let shared = WebsiteSessionCapture()
     private static let handlerName = "opalineWebsiteSession"
     private static let origin = "https://m.youtube.com"
@@ -50,6 +50,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private var activeVideoID: String?
     private var activeWaiters: [(Result<WebsiteSessionSnapshot, Error>) -> Void] = []
     private var webView: WKWebView?
+    private weak var observedCookieStore: WKHTTPCookieStore?
     private var generation = 0
     private var playerWatchdogAttempts = 0
     private var capturedGeneration: Int?
@@ -151,6 +152,51 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         }
     }
 
+    /// WebKit notifies this observer whenever the website data store rotates cookies.
+    /// Refresh cached snapshots without recreating the hidden page or its player.
+    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        guard cookieStore === observedCookieStore else { return }
+        cookieStore.getAllCookies { [weak self, weak cookieStore] cookies in
+            DispatchQueue.main.async {
+                guard let self, let cookieStore,
+                      cookieStore === self.observedCookieStore else { return }
+                let header = Self.cookieHeader(from: cookies)
+                self.cacheLock.lock()
+                for (videoId, entry) in self.cache {
+                    let old = entry.value
+                    let refreshed = WebsiteSessionSnapshot(
+                        videoId: old.videoId,
+                        streamURL: old.streamURL,
+                        ustreamerConfig: old.ustreamerConfig,
+                        clientInfo: old.clientInfo,
+                        poToken: old.poToken,
+                        visitorData: old.visitorData,
+                        userAgent: old.userAgent,
+                        clientVersion: old.clientVersion,
+                        cookieHeader: header,
+                        origin: old.origin,
+                        referer: old.referer
+                    )
+                    self.cache[videoId] = CachedSession(value: refreshed, created: entry.created)
+                }
+                self.cacheLock.unlock()
+                AppLog.player("website session cookie snapshot rotated")
+            }
+        }
+    }
+
+    private static func cookieHeader(from cookies: [HTTPCookie]) -> String? {
+        let now = Date()
+        let values = cookies.filter { cookie in
+            let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+            let allowedDomain = domain == "youtube.com" || domain.hasSuffix(".youtube.com")
+                || domain == "googlevideo.com" || domain.hasSuffix(".googlevideo.com")
+            return allowedDomain && (cookie.expiresDate == nil || cookie.expiresDate! > now)
+        }.map { $0.name + "=" + $0.value }
+        let header = values.joined(separator: "; ")
+        return header.isEmpty ? nil : header
+    }
+
     /// Refreshes the cookie snapshot from WebKit before reusing a cached
     /// page-bound session. Morphe keeps website cookies current as the page
     /// rotates consent and visitor state; a frozen Cookie header can become
@@ -166,15 +212,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         store.getAllCookies { [weak self] cookies in
             DispatchQueue.main.async {
                 guard let self else { completion(session); return }
-                let header = cookies
-                    .filter {
-                        let domain = $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
-                        return (domain == "youtube.com" || domain.hasSuffix(".youtube.com")
-                            || domain == "googlevideo.com" || domain.hasSuffix(".googlevideo.com"))
-                            && ($0.expiresDate == nil || $0.expiresDate! > Date())
-                    }
-                    .map { $0.name + "=" + $0.value }
-                    .joined(separator: "; ")
+                let header = Self.cookieHeader(from: cookies) ?? ""
                 let refreshed = WebsiteSessionSnapshot(
                     videoId: session.videoId,
                     streamURL: session.streamURL,
@@ -265,6 +303,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("en-US,en;q=0.8", forHTTPHeaderField: "Accept-Language")
         let cookieStore = configuration.websiteDataStore.httpCookieStore
+        observedCookieStore = cookieStore
+        cookieStore.add(self)
         if let consent = HTTPCookie(properties: [
             .domain: ".youtube.com", .path: "/", .name: "SOCS", .value: "CAE",
             .secure: "TRUE", .expires: Date(timeIntervalSinceNow: 60 * 60 * 24 * 365)
@@ -362,6 +402,10 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     }
 
     private func discardWebView() {
+        if let store = observedCookieStore {
+            store.remove(self)
+            observedCookieStore = nil
+        }
         webView?.stopLoading()
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
         webView?.navigationDelegate = nil
