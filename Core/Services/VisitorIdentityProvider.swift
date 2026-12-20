@@ -118,18 +118,19 @@ final class VisitorIdentityProvider {
         lock.unlock()
     }
 
+    @discardableResult
     func resolveBotCheckAfterAnonymousPlayback(
         playbackID: UUID,
         successfulClientIdentityKey: String
-    ) {
+    ) -> Bool {
         lock.lock()
         let pending = pendingBotChecks.removeValue(forKey: playbackID)
         lock.unlock()
         guard let pending,
               pending.clientIdentityKey != successfulClientIdentityKey else {
-            return
+            return false
         }
-        _ = discardBotCheckedVisitorData(
+        return discardBotCheckedVisitorData(
             pending.visitorData,
             cacheKey: pending.cacheKey
         )
