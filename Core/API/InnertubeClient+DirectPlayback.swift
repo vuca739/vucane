@@ -83,7 +83,7 @@ extension InnertubeClient {
         } completion: { result in
             self.completeDirectPlayback(
                 result,
-                visitorData: request.visitorData,
+                request: request,
                 hitBotCheck: hitBotCheck,
                 completion: completion
             )
@@ -92,11 +92,22 @@ extension InnertubeClient {
 
     private func completeDirectPlayback(
         _ result: Result<DirectPlaybackInfo, Error>,
-        visitorData: String?,
+        request: DirectPlaybackRequest,
         hitBotCheck: Bool,
         completion: @escaping (Result<DirectPlaybackInfo, Error>) -> Void
     ) {
-        let result = result.map { $0.fillingVisitorData(visitorData) }
+        let result = result.map { $0.fillingVisitorData(request.visitorData) }
+
+        // Morphe tracks LOGIN_REQUIRED on signed-out requests separately from
+        // real account failures. Keep a newly issued visitor identity, but
+        // discard the exact cached identity after its 60-second grace period.
+        if hitBotCheck, request.token.isEmpty {
+            VisitorIdentityProvider.shared.discardBotCheckedVisitorData(
+                request.visitorData,
+                for: request.client
+            )
+        }
+
         // A bot check is worth telling the user about — "playback failed"
         // sends them hunting for a problem in the app.
         if case .failure = result, hitBotCheck {
