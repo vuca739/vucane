@@ -11,6 +11,8 @@ import Foundation
 
 final class InnertubeSession {
     private static let visitorDataTTL: TimeInterval = 24 * 60 * 60
+    private static let identityGenerationLock = NSLock()
+    private static var identityGenerationStorage = 0
 
     // MARK: - Endpoints
 
@@ -104,7 +106,17 @@ extension InnertubeSession {
     /// Bumped every time the visitor identity is dropped. Callers that kicked
     /// off work under the old identity compare this before and after to tell a
     /// "the identity was replaced, try again" failure from a real one.
-    private(set) static var identityGeneration = 0
+    static var identityGeneration: Int {
+        identityGenerationLock.lock()
+        defer { identityGenerationLock.unlock() }
+        return identityGenerationStorage
+    }
+
+    private static func bumpIdentityGeneration() {
+        identityGenerationLock.lock()
+        identityGenerationStorage += 1
+        identityGenerationLock.unlock()
+    }
 
     /// Invalidates the shared page identity and visitor cookies. Per-client
     /// Visitor IDs are a separate cache: callers may preserve them and let the
@@ -116,7 +128,7 @@ extension InnertubeSession {
         discardClientCaches: Bool = true
     ) {
         if bumpGeneration {
-            identityGeneration += 1
+            bumpIdentityGeneration()
             if discardClientCaches {
                 VisitorIdentityProvider.shared.discardAllVisitorData()
             }
