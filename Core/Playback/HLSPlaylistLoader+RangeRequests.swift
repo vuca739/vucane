@@ -149,7 +149,6 @@ extension HLSPlaylistLoader {
         _ request: AVAssetResourceLoadingRequest,
         context: RangeResponseContext
     ) {
-        let startedAt = CACurrentMediaTime()
         guard context.error == nil, let data = context.data,
               let http = context.response as? HTTPURLResponse else {
             let error = context.error ?? rangeError(
@@ -186,7 +185,6 @@ extension HLSPlaylistLoader {
         AppLog.hls(
             "range finished HTTP=\(http.statusCode) "
                 + "offset=\(context.range.offset) bytes=\(bytes.count) "
-                + "elapsedSinceCallback=\(CACurrentMediaTime() - startedAt)"
         )
     }
 
@@ -204,8 +202,7 @@ extension HLSPlaylistLoader {
         range: ByteRange,
         source: RangeSource
     ) -> Data? {
-        guard data.count <= Int.max,
-              range.length <= Int64(Int.max) else {
+        guard range.length <= Int64(Int.max) else {
             return nil
         }
         switch response.statusCode {
@@ -226,8 +223,8 @@ extension HLSPlaylistLoader {
             // Never interpret the beginning of a full-object response as a
             // non-zero byte range.
             guard range.offset == 0,
-                  Int64(data.count) == source.contentLength,
-                  Int64(data.count) >= range.length else {
+                  range.length == source.contentLength,
+                  Int64(data.count) == source.contentLength else {
                 return nil
             }
             return data.prefix(Int(range.length))
