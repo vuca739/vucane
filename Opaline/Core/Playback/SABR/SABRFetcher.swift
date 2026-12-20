@@ -106,16 +106,14 @@ final class SABRFetcher {
         guard wait <= 0 else {
             // The server asked for a pause; honouring it is cheaper than being
             // told again.
-            DispatchQueue.global(qos: .userInitiated)
-                .asyncAfter(deadline: .now() + wait) { [weak self] in
-                    self?.fetch(
-                        request,
-                        protectionRetryCount: protectionRetryCount,
-                        redirectCount: redirectCount,
-                        seekRetryCount: seekRetryCount,
-                        completion: completion
-                    )
-                }
+            retryAfterBackoff(
+                request,
+                wait: wait,
+                protectionRetryCount: protectionRetryCount,
+                redirectCount: redirectCount,
+                seekRetryCount: seekRetryCount,
+                completion: completion
+            )
             return
         }
         send(
@@ -128,6 +126,26 @@ final class SABRFetcher {
             ),
             completion: completion
         )
+    }
+
+    private func retryAfterBackoff(
+        _ request: SABRSegmentRequest,
+        wait: TimeInterval,
+        protectionRetryCount: Int,
+        redirectCount: Int,
+        seekRetryCount: Int,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) {
+        DispatchQueue.global(qos: .userInitiated)
+            .asyncAfter(deadline: .now() + wait) { [weak self] in
+                self?.fetch(
+                    request,
+                    protectionRetryCount: protectionRetryCount,
+                    redirectCount: redirectCount,
+                    seekRetryCount: seekRetryCount,
+                    completion: completion
+                )
+            }
     }
 
     private func send(
