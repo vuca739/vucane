@@ -34,6 +34,7 @@ private struct SABRRetryState {
 /// session coherent: the last segment seen per format, the playback cookie and
 /// the backoff it asked for.
 final class SABRFetcher {
+    static let attestationRefreshToken = "__opaline_refresh_attestation__"
     /// Request state is captured under one lock.
     private struct RequestState {
         let number: Int
