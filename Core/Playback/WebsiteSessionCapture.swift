@@ -144,24 +144,55 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         }
     }
 
-    /// Advances the MWEB player to Morphe's next ad rule, then captures a fresh session.
+    /// Advances the retained MWEB page to Morphe's next ad rule, then captures
+    /// a fresh page-bound session. SABR asks for this after the previous capture
+    /// has completed, so the page is normally idle rather than active.
     func fetchNextAdRule(videoId: String,
                          completion: @escaping (Result<WebsiteSessionSnapshot, Error>) -> Void) {
         DispatchQueue.main.async {
-            // An ad-rule retry must run in the page that is currently capturing
-            // this exact video. A stale callback must never advance the rules
-            // of a different video after the shared page has been reused.
-            guard self.activeVideoID == videoId, let view = self.webView else {
+            guard self.activeVideoID == nil,
+                  self.cache[videoId] != nil,
+                  let view = self.webView else {
                 completion(.failure(CaptureError.noPageForAdRuleRetry))
                 return
             }
-            view.evaluateJavaScript("window.__opalineAdvanceAdRule && window.__opalineAdvanceAdRule()") {
-                result, error in
-                guard error == nil, (result as? Bool) == true else {
-                    completion(.failure(CaptureError.noMoreAdRules))
+
+            // Re-acquire the retained page for this video. Keeping the request
+            // active is essential: the JS bridge rejects captures that do not
+            // belong to activeVideoID, and a queued request could otherwise
+            // reuse this page for a different video before the retry completes.
+            self.activeVideoID = videoId
+            self.activeWaiters = [completion]
+            self.generation += 1
+            self.playerWatchdogAttempts = 0
+            self.capturedGeneration = nil
+            let requestGeneration = self.generation
+            self.cacheLock.lock()
+            self.cache[videoId] = nil
+            self.cacheLock.unlock()
+
+            let script = """
+            (function () {
+              if (!window.__opalineAdvanceAdRule || !window.__opalineAdvanceAdRule()) return 'exhausted';
+              var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+              if (!p || !p.loadVideoById) return 'no-player';
+              p.loadVideoById('(videoId)');
+              if (p.mute) p.mute();
+              if (p.playVideo) p.playVideo();
+              return 'advanced';
+            })();
+            """
+            view.evaluateJavaScript(script) { result, error in
+                guard self.generation == requestGeneration,
+                      self.activeVideoID == videoId else { return }
+                guard error == nil, (result as? String) == "advanced" else {
+                    self.finish(.failure(CaptureError.noMoreAdRules),
+                                generation: requestGeneration, keepPage: true)
                     return
                 }
-                self.fetch(videoId: videoId, forceRefresh: true, completion: completion)
+                AppLog.player("website session: retrying retained MWEB page with next ad rule for " + videoId)
+                self.scheduleTimeout(videoId: videoId, generation: requestGeneration)
+                self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration)
             }
         }
     }
