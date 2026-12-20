@@ -256,12 +256,14 @@ final class SABRDelivery: StreamDelivery {
         fetcher.expectedVideoId = videoId
         if let videoId {
             fetcher.streamProtectionStatusHandler = { [weak self] status in
-                guard self?.websiteSession != nil else { return }
-                WebsiteSessionCapture.shared.noteStreamProtectionStatus(videoId: videoId, status: status)
+                guard let sessionID = self?.websiteSession?.sessionID else { return }
+                WebsiteSessionCapture.shared.noteStreamProtectionStatus(
+                    videoId: videoId, sessionID: sessionID, status: status
+                )
             }
             fetcher.sessionFailureHandler = { [weak self] in
-                guard self?.websiteSession != nil else { return }
-                WebsiteSessionCapture.shared.invalidate(videoId: videoId)
+                guard let sessionID = self?.websiteSession?.sessionID else { return }
+                WebsiteSessionCapture.shared.invalidate(videoId: videoId, sessionID: sessionID)
             }
         }
         self.fetcher = fetcher

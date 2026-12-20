@@ -3,6 +3,9 @@ import UIKit
 import WebKit
 
 struct WebsiteSessionSnapshot {
+    /// Unique identity for this page-bound attestation session. A video ID alone
+    /// is insufficient because YouTube can retire and recapture the same video.
+    let sessionID: UUID
     let videoId: String
     let streamURL: URL
     let ustreamerConfig: Data
@@ -45,6 +48,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private var cache: [String: CachedSession] = [:]
     /// Timestamped UMP protection state, scoped to the captured video session.
     private struct StreamProtectionState {
+        let sessionID: UUID
         let status: Int
         let updatedAt: Date
     }
@@ -73,7 +77,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         // A status-3 session needs a new page-bound attestation, not another
         // playback attempt with the same cached token and stream URL.
         let now = Date()
-        if let state = streamProtectionStates[videoId] {
+        if let state = streamProtectionStates[videoId],
+           state.sessionID == cache[videoId]?.value.sessionID {
             // A pending attestation that never resolves must not keep an old
             // page-bound session reusable forever. Status 3 always requires
             // a newly attested page.
@@ -154,10 +159,15 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     /// Records the server's attestation lifecycle for the video-bound MWEB session.
     /// 1 = attested, 2 = attestation pending, 3 = fresh attestation required.
-    func noteStreamProtectionStatus(videoId: String, status: Int) {
+    func noteStreamProtectionStatus(videoId: String, sessionID: UUID, status: Int) {
         guard (1...3).contains(status) else { return }
         cacheLock.lock()
-        streamProtectionStates[videoId] = StreamProtectionState(status: status, updatedAt: Date())
+        // Ignore delayed UMP responses from an older capture of the same video.
+        guard cache[videoId]?.value.sessionID == sessionID else {
+            cacheLock.unlock()
+            return
+        }
+        streamProtectionStates[videoId] = StreamProtectionState(sessionID: sessionID, status: status, updatedAt: Date())
         // Bound the state map to recently active sessions.
         let cutoff = Date().addingTimeInterval(-Self.sessionTTL)
         streamProtectionStates = streamProtectionStates.filter { $0.value.updatedAt >= cutoff }
@@ -173,9 +183,13 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     /// Retires a website session that the SABR server explicitly rejected.
     /// The next playback must mint a fresh page-bound session, not reuse this one.
-    func invalidate(videoId: String) {
+    func invalidate(videoId: String, sessionID: UUID) {
         DispatchQueue.main.async {
             self.cacheLock.lock()
+            guard self.cache[videoId]?.value.sessionID == sessionID else {
+                self.cacheLock.unlock()
+                return
+            }
             self.cache[videoId] = nil
             self.streamProtectionStates[videoId] = nil
             self.cacheLock.unlock()
@@ -200,6 +214,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 for (videoId, entry) in entries {
                     let old = entry.value
                     let refreshed = WebsiteSessionSnapshot(
+                        sessionID: old.sessionID,
                         videoId: old.videoId,
                         streamURL: old.streamURL,
                         ustreamerConfig: old.ustreamerConfig,
@@ -249,6 +264,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 guard let self else { completion(session); return }
                 let header = Self.cookieHeader(from: cookies) ?? ""
                 let refreshed = WebsiteSessionSnapshot(
+                    sessionID: session.sessionID,
                     videoId: session.videoId,
                     streamURL: session.streamURL,
                     ustreamerConfig: session.ustreamerConfig,
@@ -510,7 +526,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 }
                 .map { $0.name + "=" + $0.value }
                 .joined(separator: "; ")
-            let session = WebsiteSessionSnapshot(videoId: videoId, streamURL: streamURL,
+            let session = WebsiteSessionSnapshot(sessionID: UUID(), videoId: videoId, streamURL: streamURL,
                 ustreamerConfig: config, clientInfo: clientInfo, poToken: poToken,
                 visitorData: visitor.isEmpty ? nil : visitor, userAgent: userAgent,
                 clientVersion: clientVersion, cookieHeader: cookieHeader.isEmpty ? nil : cookieHeader,
