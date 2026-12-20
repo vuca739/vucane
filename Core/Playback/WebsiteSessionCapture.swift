@@ -223,7 +223,10 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let frameHost = message.frameInfo.securityOrigin.host.lowercased()
         guard message.name == Self.handlerName,
+              message.frameInfo.securityOrigin.protocol == "https",
+              frameHost == "youtube.com" || frameHost.hasSuffix(".youtube.com"),
               let payload = message.body as? [String: Any],
               let videoId = payload["videoId"] as? String, videoId == activeVideoID,
               let rawURL = payload["url"] as? String,
@@ -232,7 +235,10 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
               let userAgent = payload["userAgent"] as? String,
               let visitor = payload["visitorData"] as? String,
               let url = URL(string: rawURL),
-              url.host?.hasSuffix("googlevideo.com") == true,
+              url.scheme?.lowercased() == "https",
+              let streamHost = url.host?.lowercased(),
+              streamHost == "googlevideo.com" || streamHost.hasSuffix(".googlevideo.com"),
+              url.user == nil, url.password == nil,
               url.path.contains("/videoplayback") else { return }
 
         let fields = Protobuf.parse(body)
