@@ -101,9 +101,10 @@ extension InnertubeClient {
         // Keep the signed-out LOGIN_REQUIRED tied to this video until the
         // fallback chain knows whether another anonymous client can play it.
         // Immediate eviction would rotate fresh IDs on age-restricted videos.
-        if hitBotCheck, request.token.isEmpty {
+        if hitBotCheck, request.token.isEmpty,
+           let playbackID = request.cancellationToken?.identifier {
             VisitorIdentityProvider.shared.noteBotCheckedVisitorData(
-                videoId: request.videoId,
+                playbackID: playbackID,
                 client: request.client,
                 visitorData: request.visitorData
             )
