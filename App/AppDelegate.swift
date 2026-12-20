@@ -132,6 +132,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // The same idle moment suits the TV n-solver: waiting for it here costs
         // nobody anything, waiting for it at playback costs the first video.
         TVSolverWarmup.warmIfNeeded()
+        WebsiteSessionCapture.shared.warmUp()
     }
 
     private func makeSplashViewController() -> SplashViewController {

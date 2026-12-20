@@ -195,7 +195,6 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
           var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
           if (!p || !p.loadVideoById) return 'no player';
           try { history.replaceState(history.state, '', '/watch?v=' + id + '&has_verified=1&bpctr=9999999999'); } catch (_) {}
-          window.__opalineRelease && window.__opalineRelease();
           if (p.mute) p.mute();
           p.loadVideoById(id);
           if (p.playVideo) p.playVideo();
