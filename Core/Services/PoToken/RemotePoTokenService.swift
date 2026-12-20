@@ -16,7 +16,7 @@ protocol PoTokenProvider: AnyObject {
 
     /// Drops any cached token for the binding — the next fetch mints fresh.
     /// Call when YouTube rejects a previously working token (bot-check).
-    func invalidateToken(identifier: String)
+    func invalidateToken(identifier: String, client: String)
 }
 
 /// Fetches the `pot` from a remote bgutil-ytdlp-pot-provider over HTTP. Replaces
@@ -136,11 +136,12 @@ final class RemotePoTokenService: PoTokenProvider {
         return (json?["poToken"] ?? json?["po_token"]) as? String
     }
 
-    func invalidateToken(identifier: String) {
+    func invalidateToken(identifier: String, client: String) {
+        let key = "\(client)|\(identifier)"
         lock.lock()
         defer { lock.unlock() }
-        cache[identifier] = nil
-        bypassProviderCache.insert(identifier)
+        cache[key] = nil
+        bypassProviderCache.insert(key)
     }
 
     /// `bypass_cache` asks the bgutil provider to re-mint instead of serving
@@ -149,8 +150,9 @@ final class RemotePoTokenService: PoTokenProvider {
     private func requestPayload(identifier: String, client: String) -> [String: Any] {
         lock.lock()
         defer { lock.unlock() }
+        let key = "\(client)|\(identifier)"
         var payload: [String: Any] = ["content_binding": identifier, "client": client]
-        if bypassProviderCache.remove(identifier) != nil {
+        if bypassProviderCache.remove(key) != nil {
             payload["bypass_cache"] = true
         }
         return payload

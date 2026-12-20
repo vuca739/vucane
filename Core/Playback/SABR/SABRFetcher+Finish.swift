@@ -70,7 +70,13 @@ extension SABRFetcher {
             return
         }
         if collector.streamProtectionStatus == 3 {
-            completion(.failure(SABRError.server("stream protection requires unsupported attestation")))
+            AppLog.hls("sabr attestation required; minting a fresh client-bound token")
+            reloadAndRetry(
+                SABRFetcher.attestationRefreshToken,
+                request: collector.request,
+                retryCount: context.reloadRetryCount,
+                completion: completion
+            )
             return
         }
         guard let data = collector.segment else {
@@ -193,25 +199,33 @@ extension SABRFetcher {
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         AppLog.hls("sabr \(collector.noMediaLine)")
-        guard collector.streamProtectionStatus == 2,
-              retryCount < collector.streamProtectionMaxRetries else {
-            let detail = collector.streamProtectionStatus == 3
-                ? "attestation required; refresh the playback identity"
-                : "no media returned"
-            completion(.failure(SABRError.server(detail)))
+        guard collector.streamProtectionStatus == 2 else {
+            completion(.failure(SABRError.server("no media returned")))
             return
         }
-        let delayMs = max(collector.policy?.backoffMs ?? 0, 1_000)
-        AppLog.hls("sabr protection pending; retrying once in \(delayMs)ms")
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(
-            deadline: .now() + Double(delayMs) / 1_000
-        ) { [weak self] in
-            self?.fetch(
-                collector.request,
-                protectionRetryCount: retryCount + 1,
-                reloadRetryCount: reloadRetryCount,
-                completion: completion
+        if retryCount < collector.streamProtectionMaxRetries {
+            let delayMs = max(collector.policy?.backoffMs ?? 0, 1_000)
+            AppLog.hls(
+                "sabr attestation pending; retry \(retryCount + 1)/\(collector.streamProtectionMaxRetries) in \(delayMs)ms"
             )
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(
+                deadline: .now() + Double(delayMs) / 1_000
+            ) { [weak self] in
+                self?.fetch(
+                    collector.request,
+                    protectionRetryCount: retryCount + 1,
+                    reloadRetryCount: reloadRetryCount,
+                    completion: completion
+                )
+            }
+            return
         }
+        AppLog.hls("sabr attestation stayed pending; requesting a fresh token")
+        reloadAndRetry(
+            SABRFetcher.attestationRefreshToken,
+            request: collector.request,
+            retryCount: reloadRetryCount,
+            completion: completion
+        )
     }
 }

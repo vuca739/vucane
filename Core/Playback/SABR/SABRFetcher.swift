@@ -37,6 +37,7 @@ final class SABRFetcher {
         let timeout: TimeInterval
         let ustreamerConfig: Data
         let requestURL: URL
+        let identity: SABRIdentity
         let sessionGeneration: Int
     }
 
@@ -44,9 +45,10 @@ final class SABRFetcher {
     var url: URL
     var redirectedURL: URL?
     var ustreamerConfig: Data
-    var reloadHandler: ((String, @escaping (Result<(URL, Data), Error>) -> Void) -> Void)?
+    var reloadHandler: ((String, @escaping (Result<(URL, Data, SABRIdentity), Error>) -> Void) -> Void)?
     var expectedVideoId: String?
-    let identity: SABRIdentity
+    private var identity: SABRIdentity
+    static let attestationRefreshToken = "__opaline_refresh_attestation__"
 
     /// Guards everything below; requests run concurrently, one per segment,
     /// and audio and video are routinely in flight together.
@@ -63,7 +65,7 @@ final class SABRFetcher {
     private struct ReloadBatch {
         let id: UUID
         let token: String
-        var completions: [(Result<(URL, Data), Error>) -> Void]
+        var completions: [(Result<(URL, Data, SABRIdentity), Error>) -> Void]
     }
 
     private var activeReload: ReloadBatch?
@@ -138,7 +140,7 @@ final class SABRFetcher {
     /// reload request.
     func reloadSession(
         token: String,
-        completion: @escaping (Result<(URL, Data), Error>) -> Void
+        completion: @escaping (Result<(URL, Data, SABRIdentity), Error>) -> Void
     ) {
         lock.lock()
         if var active = activeReload, active.token == token {
@@ -189,6 +191,7 @@ final class SABRFetcher {
                 self.url = session.0
                 self.redirectedURL = nil
                 self.ustreamerConfig = session.1
+                self.identity = session.2
                 self.lastSegment.removeAll()
                 self.lastRequestedMs.removeAll()
                 self.playbackCookie = nil
@@ -204,7 +207,7 @@ final class SABRFetcher {
 
     private func finishReload(
         _ batch: ReloadBatch,
-        result: Result<(URL, Data), Error>
+        result: Result<(URL, Data, SABRIdentity), Error>
     ) {
         lock.lock()
         // Ignore a late completion from a batch that is no longer active.
@@ -423,13 +426,14 @@ final class SABRFetcher {
             timeout: requestTimeout,
             ustreamerConfig: ustreamerConfig,
             requestURL: redirectedURL ?? url,
+            identity: identity,
             sessionGeneration: sessionGeneration
         )
     }
 
     private func httpRequest(for request: SABRSegmentRequest) -> (request: HTTPRequest, sessionGeneration: Int) {
         let state = stateFor(request)
-        var headers = identity.client.streamHeaders(visitorData: identity.visitorData)
+        var headers = state.identity.client.streamHeaders(visitorData: state.identity.visitorData)
         headers[HTTPHeader.contentType] = "application/x-protobuf"
         let httpRequest = HTTPRequest(
             method: .post,
@@ -447,7 +451,7 @@ final class SABRFetcher {
                     playbackCookie: state.cookie,
                     sabrContexts: state.sabrContexts
                 ),
-                identity: identity
+                identity: state.identity
             ),
             // One segment is seconds of media; a request still running after
             // this is one the player gave up on long ago.

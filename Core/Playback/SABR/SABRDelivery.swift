@@ -40,7 +40,7 @@ final class SABRDelivery: StreamDelivery {
     /// One playback nonce per delivery, as a television has one per playback.
     private let nonce = PlaybackNonce.make()
     /// Re-fetches /player with the token sent in UMP part 46.
-    var reloadPlayback: ((String, @escaping (Result<DirectPlaybackInfo, Error>) -> Void) -> Void)?
+    var reloadPlayback: ((String, @escaping (Result<(DirectPlaybackInfo, String?), Error>) -> Void) -> Void)?
     var videoId: String?
 
     /// What the server routes to right now.
@@ -208,18 +208,25 @@ final class SABRDelivery: StreamDelivery {
                 switch result {
                 case .failure(let error):
                     done(.failure(error))
-                case .success(let info):
+                case .success(let payload):
+                    let info = payload.0
                     guard let url = info.serverAbrStreamingURL,
                           let configString = info.videoPlaybackUstreamerConfig,
                           let config = Self.decodeConfig(configString) else {
                         done(.failure(SABRError.server("reloaded player response has no SABR stream")))
                         return
                     }
+                    let refreshedToken = payload.1.flatMap(Self.decodeConfig)
+                    let nextIdentity = SABRIdentity(
+                        client: self.client,
+                        poToken: refreshedToken ?? self.identity.poToken,
+                        visitorData: info.visitorData ?? self.identity.visitorData
+                    )
                     let signed = Self.televisionParams(
                         self.client.directURL(baseURL: url, poToken: nil), cpn: self.nonce
                     )
                     Self.solvingThrottle(signed) { solved in
-                        done(.success((solved, config)))
+                        done(.success((solved, config, nextIdentity)))
                     }
                 }
             }

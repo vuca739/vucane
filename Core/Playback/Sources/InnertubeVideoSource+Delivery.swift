@@ -41,16 +41,48 @@ extension InnertubeVideoSource {
                     done(.failure(SABRError.server("missing video identity for player reload")))
                     return
                 }
-                if token.isEmpty {
+                if token == SABRFetcher.attestationRefreshToken {
+                    guard let binding = self.client.poTokenBinding(videoId: videoId) else {
+                        done(.failure(SABRError.server("this playback client has no attestation binding")))
+                        return
+                    }
+                    self.poTokenProvider.invalidateToken(
+                        identifier: binding, client: self.client.name
+                    )
+                    self.poTokenProvider.fetchSessionToken(
+                        identifier: binding, client: self.client.name
+                    ) { [weak self] tokenResult in
+                        guard let self else { return }
+                        guard case .success(let freshToken) = tokenResult,
+                              !freshToken.isEmpty else {
+                            done(.failure(SABRError.server(
+                                "fresh playback attestation token could not be minted"
+                            )))
+                            return
+                        }
+                        self.sabrPoTokenValue = freshToken
+                        self.sabrPoToken = SABRDelivery.decodeConfig(freshToken)
+                        AppLog.poToken("refreshed attestation after SABR protection response")
+                        self.apiClient.fetchDirectPlayback(
+                            videoId: videoId,
+                            client: self.client,
+                            poToken: freshToken,
+                            cancellationToken: nil
+                        ) { result in
+                            done(result.map { ($0, freshToken) })
+                        }
+                    }
+                } else if token.isEmpty {
                     // A raw HTTP 403 has no UMP reload token. Re-fetch the
                     // player response with the same client identity instead.
                     self.apiClient.fetchDirectPlayback(
                         videoId: videoId,
                         client: self.client,
                         poToken: self.sabrPoTokenValue,
-                        cancellationToken: nil,
-                        completion: done
-                    )
+                        cancellationToken: nil
+                    ) { result in
+                        done(result.map { ($0, self.sabrPoTokenValue) })
+                    }
                 } else {
                     self.apiClient.fetchReloadedDirectPlayback(
                         videoId: videoId,
@@ -58,9 +90,10 @@ extension InnertubeVideoSource {
                         poToken: self.sabrPoTokenValue,
                         visitorData: request.info.visitorData,
                         reloadPlaybackToken: token,
-                        cancellationToken: nil,
-                        completion: done
-                    )
+                        cancellationToken: nil
+                    ) { result in
+                        done(result.map { ($0, self.sabrPoTokenValue) })
+                    }
                 }
             }
         }
