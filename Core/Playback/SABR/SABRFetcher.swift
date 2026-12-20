@@ -336,6 +336,39 @@ final class SABRFetcher {
         }
     }
 
+    /// Schedules an attestation retry as cancellable session work. Retiring the
+    /// fetcher completes this waiter immediately instead of leaving a detached
+    /// timer alive until its deadline.
+    func fetchAfter(
+        _ request: SABRSegmentRequest,
+        delay: TimeInterval,
+        protectionRetryCount: Int,
+        reloadRetryCount: Int,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) {
+        guard delay > 0 else {
+            fetch(request, protectionRetryCount: protectionRetryCount,
+                  reloadRetryCount: reloadRetryCount, completion: completion)
+            return
+        }
+        let id = UUID()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.takeDelayedFetch(id) else { return }
+            self.fetch(request, protectionRetryCount: protectionRetryCount,
+                       reloadRetryCount: reloadRetryCount, completion: completion)
+        }
+        lock.lock()
+        guard !stopped else {
+            lock.unlock()
+            completion(.failure(SABRError.stalled))
+            return
+        }
+        delayedFetches[id] = DelayedFetch(work: work, completion: completion)
+        lock.unlock()
+        DispatchQueue.global(qos: .userInitiated)
+            .asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
     private func takeDelayedFetch(_ id: UUID) -> Bool {
         lock.lock()
         defer { lock.unlock() }

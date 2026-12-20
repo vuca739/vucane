@@ -233,20 +233,13 @@ extension SABRFetcher {
             AppLog.hls(
                 "sabr attestation pending; retry \(retryCount + 1)/\(collector.streamProtectionMaxRetries) in \(delayMs)ms"
             )
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(
-                deadline: .now() + Double(delayMs) / 1_000
-            ) { [weak self] in
-                guard let self else {
-                    completion(.failure(SABRError.stalled))
-                    return
-                }
-                self.fetch(
-                    collector.request,
-                    protectionRetryCount: retryCount + 1,
-                    reloadRetryCount: reloadRetryCount,
-                    completion: completion
-                )
-            }
+            fetchAfter(
+                collector.request,
+                delay: Double(delayMs) / 1_000,
+                protectionRetryCount: retryCount + 1,
+                reloadRetryCount: reloadRetryCount,
+                completion: completion
+            )
             return
         }
         AppLog.hls("sabr attestation stayed pending; requesting a fresh token")
