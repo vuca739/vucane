@@ -526,7 +526,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             let session = WebsiteSessionSnapshot(sessionID: UUID(), videoId: videoId, streamURL: streamURL,
                 ustreamerConfig: config, clientInfo: clientInfo, poToken: poToken,
                 visitorData: visitor.isEmpty ? nil : visitor, userAgent: userAgent,
-                clientVersion: clientVersion, cookieHeader: cookieHeader.isEmpty ? nil : cookieHeader,
+                clientVersion: clientVersion, cookieHeader: cookieHeader?.isEmpty == false ? cookieHeader : nil,
                 origin: Self.origin, referer: Self.origin + "/")
             self.cacheLock.lock()
             self.cache[videoId] = CachedSession(value: session, created: Date())
