@@ -215,13 +215,6 @@ extension InnertubeClient {
             signatureTimestamp: request.signatureTimestamp,
             cancellationToken: request.cancellationToken
         ) { result in
-            if case .success(let info) = result {
-                VisitorIdentityProvider.shared.updateVisitorData(
-                    info.visitorData,
-                    for: request.client,
-                    authorization: request.token.isEmpty ? nil : request.token
-                )
-            }
             completion(result)
         }
     }
