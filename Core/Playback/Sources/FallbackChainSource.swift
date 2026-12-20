@@ -240,6 +240,12 @@ final class FallbackChainSource: VideoSource {
         }
 
         didRetryBotCheck = true
+        // The rejected request may have used the persisted page-level fallback
+        // because this client had no cached Visitor ID. Clear only that
+        // fallback value; never delete the shared WKWebView cookies/session.
+        InnertubeSession.clearFallbackVisitorData(
+            reason: "bot-checked Visitor ID replaced before retry"
+        )
         InnertubeSession.advanceIdentityGeneration(
             reason: "bot-checked Visitor ID replaced before retry"
         )
@@ -317,6 +323,9 @@ final class FallbackChainSource: VideoSource {
                 playbackID: playbackID,
                 successfulClientIdentityKey: innertubeSource.client.visitorIdentityKey
             ) {
+                InnertubeSession.clearFallbackVisitorData(
+                    reason: "anonymous fallback confirmed bot-checked Visitor ID"
+                )
                 InnertubeSession.advanceIdentityGeneration(
                     reason: "anonymous fallback confirmed bot-checked Visitor ID"
                 )
