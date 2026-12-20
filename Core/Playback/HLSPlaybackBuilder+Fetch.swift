@@ -84,6 +84,7 @@ extension HLSPlaybackBuilder {
         completion: @escaping (Data?) -> Void
     ) {
         var urlReq = URLRequest(url: request.url)
+        urlReq.timeoutInterval = 25
         for (headerKey, headerVal) in request.headers {
             urlReq.setValue(headerVal, forHTTPHeaderField: headerKey)
         }
@@ -97,10 +98,6 @@ extension HLSPlaybackBuilder {
             }
             let http = response as? HTTPURLResponse
             let code = http?.statusCode ?? 0
-            if code != 206, code != 200 {
-                logRangeFailure(code: code, request: request, http: http, data: data)
-            }
-
             guard let data, let http else {
                 completion(nil)
                 return
