@@ -104,7 +104,11 @@ extension SABRFetcher {
             return
         }
         if collector.streamProtectionStatus == 3 {
-            AppLog.hls("sabr attestation required; minting a fresh client-bound token")
+            AppLog.hls("sabr attestation required; retiring the rejected website page before minting a fresh client-bound token")
+            // Morphe's onSessionFailed permanently retires the page whose stream
+            // the server refused to attest. Reusing its WebView would keep the
+            // same visitor/BotGuard identity and can repeat the refusal.
+            sessionFailureHandler?(context.websiteSessionID)
             reloadAndRetry(
                 SABRFetcher.attestationRefreshToken,
                 request: collector.request,
