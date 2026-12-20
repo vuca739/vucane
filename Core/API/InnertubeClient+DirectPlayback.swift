@@ -81,11 +81,16 @@ extension InnertubeClient {
                 client: request.client,
                 onVisitorData: { responseVisitorData in
                     guard request.cancellationToken?.isCancelled != true else { return }
-                    VisitorIdentityProvider.shared.updateVisitorData(
+                    let didRotateVisitorID = VisitorIdentityProvider.shared.updateVisitorData(
                         responseVisitorData,
                         for: request.client,
                         authorization: request.token.isEmpty ? nil : request.token
                     )
+                    if didRotateVisitorID {
+                        InnertubeSession.advanceIdentityGeneration(
+                            reason: "player response issued a new Visitor ID"
+                        )
+                    }
                 },
                 onBotCheck: {
                     guard request.cancellationToken?.isCancelled != true else { return }
