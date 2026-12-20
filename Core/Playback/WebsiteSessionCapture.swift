@@ -522,13 +522,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             DispatchQueue.main.async {
             guard let self, self.generation == captureGeneration,
                   self.activeVideoID == videoId else { return }
-            let cookieHeader = cookies
-                .filter {
-                    let domain = $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
-                    return domain.hasSuffix("youtube.com") || domain.hasSuffix("googlevideo.com")
-                }
-                .map { $0.name + "=" + $0.value }
-                .joined(separator: "; ")
+            let cookieHeader = Self.cookieHeader(from: cookies)
             let session = WebsiteSessionSnapshot(sessionID: UUID(), videoId: videoId, streamURL: streamURL,
                 ustreamerConfig: config, clientInfo: clientInfo, poToken: poToken,
                 visitorData: visitor.isEmpty ? nil : visitor, userAgent: userAgent,
