@@ -86,6 +86,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private var generation = 0
     private var playerWatchdogAttempts = 0
     private var adShownForActiveVideo = false
+    /// A rejected session marks its owning page for retirement when its active load finishes.
+    private var retirePageAfterActiveCapture = false
     private var activePageAttempt = 0
     private var capturedGeneration: Int?
     private var activeCaptureStartedAt: Date?
@@ -353,8 +355,9 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         if status == 1, session.adRuleIndex < Self.mobileAdRuleCount {
             Self.preferredAdRuleIndex = session.adRuleIndex
         } else if status == 3, session.adRuleIndex == Self.preferredAdRuleIndex {
-            Self.preferredAdRuleIndex = session.adRuleIndex >= Self.mobileAdRuleCount
-                ? 0 : session.adRuleIndex + 1
+            // Once all mobile rules have failed, Morphe leaves ad rules disabled
+            // until app restart. Index 4 is the explicit no-rule fallback.
+            Self.preferredAdRuleIndex = min(session.adRuleIndex + 1, Self.mobileAdRuleCount)
         }
         Self.adRuleLock.unlock()
         DispatchQueue.main.async {
@@ -394,6 +397,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             self.cacheLock.unlock()
             if self.activeVideoID == nil {
                 self.discardWebView()
+            } else {
+                self.retirePageAfterActiveCapture = true
             }
             AppLog.player("website session invalidated after SABR rejection: " + videoId)
         }
@@ -535,6 +540,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             self.activeVideoID = nil
             self.activePageAttempt = 0
             self.activeCaptureStartedAt = nil
+            self.retirePageAfterActiveCapture = false
             self.generation += 1
         }
     }
@@ -962,7 +968,9 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         activeVideoID = nil
         activePageAttempt = 0
         activeCaptureStartedAt = nil
-        if keepPage {
+        let pageMustBeRetired = retirePageAfterActiveCapture
+        retirePageAfterActiveCapture = false
+        if keepPage && !pageMustBeRetired {
             retainedPageVideoID = completedVideoID
             scheduleIdlePageCloseIfNeeded()
         } else {
@@ -1125,7 +1133,9 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         setTimeout(reloadForPoToken, 1800);
       }
       function capture(url, body) {
+        if (window.__opalineSessionCaptured) return;
         asBytes(body).then(function (data) {
+          if (window.__opalineSessionCaptured || !data || !data.length) return;
           if (data && data.length) {
             var response = responseInfo();
             var p = player();
