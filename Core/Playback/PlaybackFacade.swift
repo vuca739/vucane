@@ -108,7 +108,6 @@ extension PlaybackFacade {
         apiClient: WatchService,
         videoId: String
     ) -> VideoSource {
-        InnertubeVideoSource.resetVisitorIdentityAttempts(for: videoId)
         let steps = PlaybackChainSettings.activeSteps()
         if DownloadStore.isDownloaded(videoId) {
             AppLog.player("chain: this video is downloaded, playing the file")
