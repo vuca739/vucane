@@ -29,12 +29,20 @@ extension HLSPlaylistLoader {
         }
         var urlRequest = URLRequest(url: source.url)
         urlRequest.httpMethod = "GET"
-        source.headers.forEach { urlRequest.setValue($1, forHTTPHeaderField: $0) }
+        urlRequest.timeoutInterval = 25
+        source.headers.forEach {
+            urlRequest.setValue($1, forHTTPHeaderField: $0)
+        }
         urlRequest.setValue(
             "bytes=\(range.offset)-\(range.end)",
             forHTTPHeaderField: HTTPHeader.range
         )
         let identifier = ObjectIdentifier(request)
+        activeRangeRequests.insert(identifier)
+        AppLog.hls(
+            "range start id=\(identifier) offset=\(range.offset) "
+                + "length=\(range.length)"
+        )
         let completion = rangeCompletionHandler(
             identifier: identifier,
             request: request,
@@ -61,6 +69,12 @@ extension HLSPlaylistLoader {
                 return
             }
             self.loaderQueue.async {
+                // A cancellation removes the ID before cancelling the task.
+                // Its eventual URLSession completion must not finish a request
+                // that AVFoundation has already cancelled.
+                guard self.activeRangeRequests.remove(identifier) != nil else {
+                    return
+                }
                 self.rangeTasks.removeValue(forKey: identifier)
                 guard let request else {
                     return
@@ -81,7 +95,11 @@ extension HLSPlaylistLoader {
 
     func cancelRangeRequest(_ request: AVAssetResourceLoadingRequest) {
         let identifier = ObjectIdentifier(request)
+        guard activeRangeRequests.remove(identifier) != nil else {
+            return
+        }
         rangeTasks.removeValue(forKey: identifier)?.cancel()
+        AppLog.hls("range cancelled id=\(identifier)")
     }
 
     private func requestedRange(
@@ -102,7 +120,14 @@ extension HLSPlaylistLoader {
             return nil
         }
         let length = min(desired, remaining)
-        return ByteRange(offset: offset, end: offset + length - 1, length: length)
+        guard length > 0, offset <= Int64.max - length + 1 else {
+            return nil
+        }
+        return ByteRange(
+            offset: offset,
+            end: offset + length - 1,
+            length: length
+        )
     }
 
     private func finishMetadataOnlyRequest(
@@ -124,12 +149,18 @@ extension HLSPlaylistLoader {
         _ request: AVAssetResourceLoadingRequest,
         context: RangeResponseContext
     ) {
+        let startedAt = CACurrentMediaTime()
         guard context.error == nil, let data = context.data,
               let http = context.response as? HTTPURLResponse else {
-            request.finishLoading(with: context.error ?? rangeError(
+            let error = context.error ?? rangeError(
                 code: -2,
-                message: "Media range request returned no response"
-            ))
+                message: "Media range request returned no HTTP response"
+            )
+            AppLog.hls(
+                "range failed offset=\(context.range.offset) "
+                    + "length=\(context.range.length): \(error.localizedDescription)"
+            )
+            request.finishLoading(with: error)
             return
         }
         guard !UMPReader.isSABRErrorResponse(data) else {
@@ -137,14 +168,26 @@ extension HLSPlaylistLoader {
             return
         }
         guard let bytes = acceptedRangeBytes(
-            data, response: http, range: context.range
+            data,
+            response: http,
+            range: context.range,
+            source: context.source
         ) else {
-            failHTTPRange(request, statusCode: http.statusCode, range: context.range)
+            failHTTPRange(
+                request,
+                statusCode: http.statusCode,
+                range: context.range
+            )
             return
         }
         fillMediaInformation(request, source: context.source)
         request.dataRequest?.respond(with: bytes)
         request.finishLoading()
+        AppLog.hls(
+            "range finished HTTP=\(http.statusCode) "
+                + "offset=\(context.range.offset) bytes=\(bytes.count) "
+                + "elapsedSinceCallback=\(CACurrentMediaTime() - startedAt)"
+        )
     }
 
     private func failSABRError(_ request: AVAssetResourceLoadingRequest) {
@@ -158,17 +201,64 @@ extension HLSPlaylistLoader {
     private func acceptedRangeBytes(
         _ data: Data,
         response: HTTPURLResponse,
-        range: ByteRange
+        range: ByteRange,
+        source: RangeSource
     ) -> Data? {
-        guard response.statusCode == 206 || response.statusCode == 200,
-              let bytes = requestedBytes(
-                  data,
-                  statusCode: response.statusCode,
-                  range: range
-              ), !bytes.isEmpty else {
+        guard data.count <= Int.max,
+              range.length <= Int64(Int.max) else {
             return nil
         }
-        return bytes
+        switch response.statusCode {
+        case 206:
+            guard let value = response.value(forHTTPHeaderField: "Content-Range"),
+                  let parsed = parseContentRange(value),
+                  parsed.start == range.offset,
+                  parsed.end == range.end,
+                  parsed.total > parsed.end,
+                  (source.contentLength <= 0 || parsed.total == source.contentLength),
+                  Int64(data.count) == range.length else {
+                return nil
+            }
+            return data
+        case 200:
+            // A server that ignores Range may only be used when it returned
+            // the complete object and the requested slice starts at byte zero.
+            // Never interpret the beginning of a full-object response as a
+            // non-zero byte range.
+            guard range.offset == 0,
+                  Int64(data.count) == source.contentLength,
+                  Int64(data.count) >= range.length else {
+                return nil
+            }
+            return data.prefix(Int(range.length))
+        default:
+            return nil
+        }
+    }
+
+    private func parseContentRange(
+        _ value: String
+    ) -> (start: Int64, end: Int64, total: Int64)? {
+        let parts = value.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              let total = Int64(parts[1]),
+              total > 0 else {
+            return nil
+        }
+        let rangePart = parts[0].trimmingCharacters(in: .whitespaces)
+        guard rangePart.lowercased().hasPrefix("bytes ") else {
+            return nil
+        }
+        let numbers = rangePart.dropFirst(6).split(
+            separator: "-", omittingEmptySubsequences: false
+        )
+        guard numbers.count == 2,
+              let start = Int64(numbers[0]),
+              let end = Int64(numbers[1]),
+              start >= 0, end >= start, end < total else {
+            return nil
+        }
+        return (start, end, total)
     }
 
     private func failHTTPRange(
@@ -182,28 +272,8 @@ extension HLSPlaylistLoader {
         )
         request.finishLoading(with: rangeError(
             code: statusCode,
-            message: "Media range request failed"
+            message: "Media range response did not match requested byte range"
         ))
-    }
-
-    private func requestedBytes(
-        _ data: Data,
-        statusCode: Int,
-        range: ByteRange
-    ) -> Data? {
-        let length = Int(range.length)
-        if statusCode == 206 {
-            return data.count > length ? data.prefix(length) : data
-        }
-        if range.offset == 0 {
-            return data.count > length ? data.prefix(length) : data
-        }
-        let start = Int(range.offset)
-        let end = Int(range.end + 1)
-        guard data.count >= end else {
-            return nil
-        }
-        return data.subdata(in: start..<end)
     }
 
     private func fillMediaInformation(
