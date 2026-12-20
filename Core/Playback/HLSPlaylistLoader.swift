@@ -15,12 +15,17 @@ final class HLSPlaylistLoader: NSObject,
         label: "com.ytvlite.hls-loader"
     )
 
+    // All mutable loader state is confined to loaderQueue. AVFoundation
+    // invokes both resource-loader delegate methods on that same queue.
     var rangeSources: [String: RangeSource] = [:]
     var rangeTasks: [ObjectIdentifier: URLSessionDataTask] = [:]
+    var activeRangeRequests = Set<ObjectIdentifier>()
     lazy var rangeSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
+        configuration.timeoutIntervalForRequest = 25
+        configuration.timeoutIntervalForResource = 40
         return URLSession(configuration: configuration)
     }()
 
@@ -51,32 +56,38 @@ final class HLSPlaylistLoader: NSObject,
         request: AVAssetResourceLoadingRequest
     ) -> Bool {
         guard let url = request.request.url else {
-            return false
+            request.finishLoading(with: loaderError(
+                code: -1, message: "HLS request has no URL"
+            ))
+            return true
         }
         AppLog.hls("request: \(url.absoluteString)")
         guard url.scheme == HLSGenerator.scheme else {
             let sch = url.scheme ?? "nil"
             AppLog.hls("non-custom scheme: \(sch)")
-            return false
+            request.finishLoading(with: loaderError(
+                code: -2, message: "Unsupported HLS resource scheme: \(sch)"
+            ))
+            return true
         }
         if let host = url.host, let source = rangeSources[host] {
             return loadRangeRequest(request, source: source)
         }
-        guard let key = resolvePlaylistKey(from: url) else {
+        guard let key = resolvePlaylistKey(from: url),
+              let data = playlists[key] else {
             logUnknownPath(url)
-            let err = NSError(
-                domain: "HLSPlaylistLoader",
-                code: -1,
-                userInfo: nil
-            )
-            request.finishLoading(with: err)
+            request.finishLoading(with: loaderError(
+                code: -3, message: "Unknown internal HLS playlist"
+            ))
             return true
         }
-        guard let data = playlists[key] else {
-            return false
-        }
         AppLog.hls("serving \(key) (\(data.count) bytes)")
-        fillLoadingRequest(request, with: data)
+        guard fillLoadingRequest(request, with: data) else {
+            request.finishLoading(with: loaderError(
+                code: -4, message: "Invalid internal HLS playlist range"
+            ))
+            return true
+        }
         request.finishLoading()
         return true
     }
@@ -116,36 +127,37 @@ final class HLSPlaylistLoader: NSObject,
     private func fillLoadingRequest(
         _ request: AVAssetResourceLoadingRequest,
         with data: Data
-    ) {
+    ) -> Bool {
         if let info = request.contentInformationRequest {
             info.contentType = "public.m3u-playlist"
             info.contentLength = Int64(data.count)
             info.isByteRangeAccessSupported = false
         }
-        if let dataReq = request.dataRequest {
-            let off = Int(dataReq.requestedOffset)
-            let len = responseLength(
-                dataReq: dataReq,
-                offset: off,
-                dataCount: data.count
-            )
-            if off < data.count, len > 0 {
-                let range = off..<(off + len)
-                dataReq.respond(
-                    with: data.subdata(in: range)
-                )
-            }
+        guard let dataReq = request.dataRequest else {
+            return true
         }
+        let requestedOffset = dataReq.requestedOffset
+        guard requestedOffset >= 0,
+              requestedOffset <= Int64(data.count) else {
+            return false
+        }
+        let offset = Int(requestedOffset)
+        let available = data.count - offset
+        let length = dataReq.requestsAllDataToEndOfResource
+            ? available
+            : min(dataReq.requestedLength, available)
+        guard length > 0 else {
+            return false
+        }
+        dataReq.respond(with: data.subdata(in: offset..<(offset + length)))
+        return true
     }
 
-    private func responseLength(
-        dataReq: AVAssetResourceLoadingDataRequest,
-        offset: Int,
-        dataCount: Int
-    ) -> Int {
-        if dataReq.requestsAllDataToEndOfResource {
-            return dataCount - offset
-        }
-        return min(dataReq.requestedLength, dataCount - offset)
+    private func loaderError(code: Int, message: String) -> NSError {
+        NSError(
+            domain: "HLSPlaylistLoader",
+            code: code,
+            userInfo: [NSLocalizedDescriptionKey: message]
+        )
     }
 }
