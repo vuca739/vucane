@@ -236,7 +236,15 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
               url.path.contains("/videoplayback") else { return }
 
         let fields = Protobuf.parse(body)
-        guard let config = fields.data(5), let streamerContext = fields.data(19) else { return }
+        let playerVideoId = payload["playerVideoId"] as? String ?? ""
+        let responseVideoId = payload["responseVideoId"] as? String ?? ""
+        let responseStreamId = payload["responseStreamId"] as? String ?? ""
+        let requestStreamId = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "id" })?.value ?? ""
+        guard (playerVideoId.isEmpty || playerVideoId == videoId),
+              (responseVideoId.isEmpty || responseVideoId == videoId),
+              (responseStreamId.isEmpty || requestStreamId.isEmpty || responseStreamId == requestStreamId),
+              let config = fields.data(5), let streamerContext = fields.data(19) else { return }
         let context = Protobuf.parse(streamerContext)
         guard let clientInfo = context.data(1), let poToken = context.data(2),
               poToken.count >= Self.minimumPoTokenBytes else { return }
@@ -355,14 +363,29 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         for (var i = 0; i < data.length; i += 32768) text += String.fromCharCode.apply(null, data.subarray(i, i + 32768));
         return btoa(text);
       }
+      function player() {
+        return document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+      }
       function currentVideo() {
         try {
           var id = new URL(location.href).searchParams.get('v');
           if (id) return id;
-          var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+          var p = player();
           var d = p && p.getVideoData && p.getVideoData();
           return d && d.video_id || '';
         } catch (_) { return ''; }
+      }
+      function playerVideoId() {
+        try { var p = player(), d = p && p.getVideoData && p.getVideoData(); return d && d.video_id || ''; }
+        catch (_) { return ''; }
+      }
+      function responseInfo() {
+        try {
+          var p = player(), r = p && p.getPlayerResponse && p.getPlayerResponse();
+          var video = r && r.videoDetails && r.videoDetails.videoId || '';
+          var stream = r && r.streamingData && r.streamingData.serverAbrStreamingUrl || '';
+          return { videoId: video, streamId: stream ? (new URL(stream)).searchParams.get('id') || '' : '' };
+        } catch (_) { return { videoId: '', streamId: '' }; }
       }
       function visitor() {
         try { return ytcfg.get('INNERTUBE_CONTEXT').client.visitorData || ''; }
@@ -406,14 +429,19 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
       }
       function capture(url, body) {
         asBytes(body).then(function (data) {
-          if (data && data.length) bridge.postMessage({
-            videoId: currentVideo(), url: String(url), body: b64(data),
+          if (data && data.length) {
+            var response = responseInfo();
+            bridge.postMessage({
+            videoId: currentVideo(), playerVideoId: playerVideoId(),
+            responseVideoId: response.videoId, responseStreamId: response.streamId,
+            url: String(url), body: b64(data),
             visitorData: visitor(), userAgent: navigator.userAgent,
             clientVersion: (function () {
               try { return ytcfg.get('INNERTUBE_CONTEXT').client.clientVersion || ''; }
               catch (_) { return ''; }
             })()
-          });
+            });
+          }
         }).catch(function () {});
       }
       var fetchOriginal = window.fetch;
