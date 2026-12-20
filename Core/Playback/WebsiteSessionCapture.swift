@@ -815,10 +815,10 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
               message.frameInfo.securityOrigin.protocol == "https",
               frameHost == "youtube.com" || frameHost.hasSuffix(".youtube.com"),
               let payload = message.body as? [String: Any],
-              let videoId = payload["videoId"] as? String, videoId == activeVideoID else { return }
+              let videoId = activeVideoID else { return }
 
-        // Morphe detects an ad in the website player and reloads the requested
-        // content in the same page before accepting any SABR data from that ad.
+        // Morphe checks for an ad before validating request identity: it must
+        // reload the target video rather than capture the ad's stream.
         if payload["adShowing"] as? Bool == true {
             guard !adShownForActiveVideo, let view = webView else { return }
             adShownForActiveVideo = true
@@ -843,7 +843,22 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             return
         }
 
-        guard let rawURL = payload["url"] as? String,
+        let pageVideoId = payload["pageVideoId"] as? String ?? ""
+        let playerVideoId = payload["playerVideoId"] as? String ?? ""
+        let responseVideoId = payload["responseVideoId"] as? String ?? ""
+        // YouTube may restore an old watch URL after loadVideoById even while
+        // the actual player and its response already belong to the target.
+        let addressChanged = !pageVideoId.isEmpty && pageVideoId != videoId
+            && playerVideoId == videoId && responseVideoId == videoId
+        if addressChanged {
+            let script = "try { history.replaceState(history.state, '', '/watch?v=\(videoId)&has_verified=1&bpctr=9999999999'); } catch (_) {}"
+            webView?.evaluateJavaScript(script)
+        }
+
+        guard (pageVideoId.isEmpty || pageVideoId == videoId || addressChanged),
+              (playerVideoId.isEmpty || playerVideoId == videoId),
+              (responseVideoId.isEmpty || responseVideoId == videoId),
+              let rawURL = payload["url"] as? String,
               let encodedBody = payload["body"] as? String,
               let body = Data(base64Encoded: encodedBody),
               let userAgent = payload["userAgent"] as? String,
@@ -856,15 +871,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
               url.path.contains("/videoplayback") else { return }
 
         let fields = Protobuf.parse(body)
-        let playerVideoId = payload["playerVideoId"] as? String ?? ""
-        let responseVideoId = payload["responseVideoId"] as? String ?? ""
         let adRuleIndex = payload["adRuleIndex"] as? Int ?? 0
         let responseStreamId = payload["responseStreamId"] as? String ?? ""
         let requestStreamId = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "id" })?.value ?? ""
-        guard (playerVideoId.isEmpty || playerVideoId == videoId),
-              (responseVideoId.isEmpty || responseVideoId == videoId),
-              (responseStreamId.isEmpty || requestStreamId.isEmpty || responseStreamId == requestStreamId),
+        guard (responseStreamId.isEmpty || requestStreamId.isEmpty || responseStreamId == requestStreamId),
               let config = fields.data(5), let streamerContext = fields.data(19) else { return }
         let context = Protobuf.parse(streamerContext)
         guard let clientInfo = context.data(1), let poToken = context.data(2),
@@ -1121,7 +1132,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             var adShowing = !!(p && p.classList &&
               (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')));
             bridge.postMessage({
-            videoId: currentVideo(), playerVideoId: playerVideoId(),
+            videoId: currentVideo(), pageVideoId: currentVideo(), playerVideoId: playerVideoId(),
             responseVideoId: response.videoId, responseStreamId: response.streamId,
             adShowing: adShowing,
             url: String(url), body: b64(data),
