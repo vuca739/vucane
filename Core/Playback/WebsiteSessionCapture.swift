@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import WebKit
 
 struct WebsiteSessionSnapshot {
@@ -51,7 +52,10 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     private override init() { super.init() }
 
-    func start(videoId: String) { fetch(videoId: videoId) { _ in } }
+    func start(videoId: String) { fetch(videoId: videoId) }
+
+    /// Starts BotGuard before the first playback, as the official website does.
+    func warmUp() { start(videoId: "jNQXAC9IVRw") }
 
     func cachedSession(for videoId: String) -> WebsiteSessionSnapshot? {
         cacheLock.lock()
@@ -93,10 +97,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             self.cacheLock.lock()
             self.cache.removeAll()
             self.cacheLock.unlock()
-            self.webView?.stopLoading()
-            self.webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
-            self.webView?.navigationDelegate = nil
-            self.webView = nil
+            self.discardWebView()
             let error = CaptureError.reset
             self.activeWaiters.forEach { $0(.failure(error)) }
             self.queuedWaiters.values.flatMap { $0 }.forEach { $0(.failure(error)) }
@@ -115,6 +116,12 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         activeWaiters = queuedWaiters.removeValue(forKey: videoId) ?? []
         generation += 1
         let requestGeneration = generation
+
+        if let view = webView {
+            loadVideoInExistingPage(videoId, webView: view, generation: requestGeneration)
+            scheduleTimeout(videoId: videoId, generation: requestGeneration)
+            return
+        }
 
         let controller = WKUserContentController()
         controller.add(self, name: Self.handlerName)
@@ -141,30 +148,80 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         }
         webView = view
 
-        guard var parts = URLComponents(string: Self.origin + "/watch") else {
-            finish(.failure(CaptureError.invalidWatchURL), generation: requestGeneration)
-            return
-        }
-        parts.queryItems = [
-            URLQueryItem(name: "v", value: videoId),
-            URLQueryItem(name: "bpctr", value: "9999999999"),
-            URLQueryItem(name: "has_verified", value: "1")
-        ]
-        guard let url = parts.url else {
-            finish(.failure(CaptureError.invalidWatchURL), generation: requestGeneration)
+        guard let url = watchURL(videoId) else {
+            finish(.failure(CaptureError.invalidWatchURL), generation: requestGeneration, keepPage: false)
             return
         }
         var request = URLRequest(url: url)
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("en-US,en;q=0.8", forHTTPHeaderField: "Accept-Language")
-        view.load(request)
+        let cookieStore = configuration.websiteDataStore.httpCookieStore
+        if let consent = HTTPCookie(properties: [
+            .domain: ".youtube.com", .path: "/", .name: "SOCS", .value: "CAE",
+            .secure: "TRUE", .expires: Date(timeIntervalSinceNow: 60 * 60 * 24 * 365)
+        ]) {
+            cookieStore.setCookie(consent) { view.load(request) }
+        } else {
+            view.load(request)
+        }
+        scheduleTimeout(videoId: videoId, generation: requestGeneration)
+        AppLog.player("website session: opening isolated MWEB page for " + videoId)
+    }
 
+    private func watchURL(_ videoId: String) -> URL? {
+        guard var parts = URLComponents(string: Self.origin + "/watch") else { return nil }
+        parts.queryItems = [
+            URLQueryItem(name: "v", value: videoId),
+            URLQueryItem(name: "bpctr", value: "9999999999"),
+            URLQueryItem(name: "has_verified", value: "1")
+        ]
+        return parts.url
+    }
+
+    private func scheduleTimeout(videoId: String, generation requestGeneration: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
             guard let self, self.generation == requestGeneration,
                   self.activeVideoID == videoId else { return }
-            self.finish(.failure(CaptureError.timedOut), generation: requestGeneration)
+            self.finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: false)
         }
-        AppLog.player("website session: opening isolated MWEB page for " + videoId)
+    }
+
+    private func loadVideoInExistingPage(
+        _ videoId: String, webView: WKWebView, generation requestGeneration: Int
+    ) {
+        let script = """
+        (function () {
+          var id = '\(videoId)';
+          var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+          if (!p || !p.loadVideoById) return 'no player';
+          try { history.replaceState(history.state, '', '/watch?v=' + id + '&has_verified=1&bpctr=9999999999'); } catch (_) {}
+          window.__opalineRelease && window.__opalineRelease();
+          if (p.mute) p.mute();
+          p.loadVideoById(id);
+          if (p.playVideo) p.playVideo();
+          return 'ok';
+        })();
+        """
+        webView.evaluateJavaScript(script) { [weak self, weak webView] result, error in
+            guard let self, let webView,
+                  self.generation == requestGeneration,
+                  self.activeVideoID == videoId else { return }
+            if error != nil || (result as? String) != "ok" {
+                guard let url = self.watchURL(videoId) else {
+                    self.finish(.failure(CaptureError.invalidWatchURL), generation: requestGeneration, keepPage: false)
+                    return
+                }
+                webView.load(URLRequest(url: url))
+            }
+        }
+    }
+
+    private func discardWebView() {
+        webView?.stopLoading()
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
+        webView?.navigationDelegate = nil
+        webView?.removeFromSuperview()
+        webView = nil
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -236,19 +293,19 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     private func failNavigation(_ error: Error) {
         guard activeVideoID != nil else { return }
-        finish(.failure(error), generation: generation)
+        finish(.failure(error), generation: generation, keepPage: false)
     }
 
-    private func finish(_ result: Result<WebsiteSessionSnapshot, Error>, generation expected: Int) {
+    private func finish(
+        _ result: Result<WebsiteSessionSnapshot, Error>,
+        generation expected: Int,
+        keepPage: Bool = true
+    ) {
         guard expected == generation, activeVideoID != nil else { return }
         let waiters = activeWaiters
         activeWaiters.removeAll()
         activeVideoID = nil
-        webView?.stopLoading()
-        webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
-        webView?.navigationDelegate = nil
-        webView?.removeFromSuperview()
-        webView = nil
+        if !keepPage { discardWebView() }
         waiters.forEach { $0(result) }
         processNext()
     }
@@ -272,6 +329,15 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
       var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.opalineWebsiteSession;
       if (!bridge) return;
       function isMedia(url) { return typeof url === 'string' && url.indexOf('googlevideo.com/videoplayback') >= 0; }
+      function isBlocked(url) {
+        if (typeof url !== 'string') return false;
+        return ['/api/stats/', '/ptracking', '/youtubei/v1/log_event',
+          '/youtubei/v1/feedback', '/youtubei/v1/player/ad_break', '/generate_204',
+          '/csi_204', '/pagead/', '/get_midroll_', 'doubleclick.net',
+          'googlesyndication.com', 'googleadservices.com', 'play.google.com/log',
+          'i.ytimg.com', 'yt3.ggpht.com', 'yt3.googleusercontent.com',
+          'fonts.gstatic.com', 'fonts.googleapis.com'].some(function (part) { return url.indexOf(part) >= 0; });
+      }
       function asBytes(body) {
         return Promise.resolve(body).then(function (v) {
           if (v instanceof ArrayBuffer) return new Uint8Array(v);
@@ -314,6 +380,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
       var fetchOriginal = window.fetch;
       window.fetch = function (input, init) {
         var url = input instanceof Request ? input.url : String(input);
+        if (isBlocked(url)) return Promise.resolve(new Response('', { status: 204 }));
         if (isMedia(url)) {
           var body = init && init.body;
           if (body == null && input instanceof Request) {
@@ -331,6 +398,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         return openOriginal.apply(this, arguments);
       };
       XMLHttpRequest.prototype.send = function (body) {
+        if (isBlocked(this.__opalineURL)) { try { this.abort(); } catch (_) {} return; }
         if (isMedia(this.__opalineURL)) {
           if (body != null) capture(this.__opalineURL, body);
           try { this.abort(); } catch (_) {}
