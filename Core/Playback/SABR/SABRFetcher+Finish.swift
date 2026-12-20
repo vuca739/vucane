@@ -62,6 +62,9 @@ extension SABRFetcher {
         guard validate(result, collector: collector, completion: completion) else {
             return
         }
+        if let status = collector.streamProtectionStatus {
+            streamProtectionStatusHandler?(status)
+        }
         if followRedirectIfNeeded(collector, context: context, completion: completion) {
             return
         }
@@ -212,6 +215,9 @@ extension SABRFetcher {
     ) {
         AppLog.hls("sabr \(collector.noMediaLine)")
         guard collector.streamProtectionStatus == 2 else {
+            // A response without media and without an attestation-pending status
+            // is not a reusable website session. Retire it before the next play.
+            sessionFailureHandler?()
             completion(.failure(SABRError.server("no media returned")))
             return
         }
