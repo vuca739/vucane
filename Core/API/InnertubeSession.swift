@@ -106,18 +106,20 @@ extension InnertubeSession {
     /// "the identity was replaced, try again" failure from a real one.
     private(set) static var identityGeneration = 0
 
-    /// Drops the persisted visitor identity and its paired visitor cookies so
-    /// the next request mints a fresh one. Called when /player answers the bot
-    /// check, and when googlevideo throttles the identity — either way it would
-    /// otherwise stay cached for the full TTL and keep every source failing.
-    /// Account cookies are left untouched: minting is fully anonymous.
+    /// Invalidates the shared page identity and visitor cookies. Per-client
+    /// Visitor IDs are a separate cache: callers may preserve them and let the
+    /// playback chain replace only the exact identity YouTube rejected.
+    /// Account cookies are left untouched.
     static func invalidateVisitorIdentity(
         reason: String = "bot check",
-        bumpGeneration: Bool = true
+        bumpGeneration: Bool = true,
+        discardClientCaches: Bool = true
     ) {
         if bumpGeneration {
             identityGeneration += 1
-            VisitorIdentityProvider.shared.discardAllVisitorData()
+            if discardClientCaches {
+                VisitorIdentityProvider.shared.discardAllVisitorData()
+            }
         }
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: UserDefaultsKeys.Innertube.visitorData)
