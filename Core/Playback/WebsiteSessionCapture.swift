@@ -99,7 +99,23 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 self.cacheLock.lock()
                 self.cache[videoId] = nil
                 self.cacheLock.unlock()
-            } else if let cached = self.cachedSession(for: videoId) {
+            } else {
+                self.cacheLock.lock()
+                let pendingExpired = self.streamProtectionStates[videoId].map {
+                    $0.status == 2 && Date().timeIntervalSince($0.updatedAt) >= Self.attestationPendingTTL
+                } ?? false
+                if pendingExpired {
+                    self.cache[videoId] = nil
+                    self.streamProtectionStates[videoId] = nil
+                }
+                self.cacheLock.unlock()
+                if pendingExpired {
+                    // A timed-out attestation must not be retried on the same
+                    // hidden page: retire it so the next capture starts clean.
+                    self.discardWebView()
+                }
+            }
+            if !forceRefresh, let cached = self.cachedSession(for: videoId) {
                 self.refreshCookieSnapshot(for: cached) { refreshed in
                     completion(.success(refreshed))
                 }
