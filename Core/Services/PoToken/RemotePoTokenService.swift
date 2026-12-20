@@ -26,11 +26,17 @@ final class RemotePoTokenService: PoTokenProvider {
     enum ProviderError: Error {
         case notConfigured
         case badResponse
+        case invalidated
     }
 
     private struct CachedMint {
         let token: String
         let minted: Date
+    }
+
+    private struct InFlightMint {
+        let generation: Int
+        var waiters: [(Result<String, Error>) -> Void]
     }
 
     static let shared = RemotePoTokenService()
@@ -45,24 +51,18 @@ final class RemotePoTokenService: PoTokenProvider {
     private let transport: HTTPTransport
     private var cache: [String: CachedMint] = [:]
     /// Bindings whose next mint must skip the remote provider's server-side
-    /// cache too — set by `invalidateToken`. Keep this until a valid fresh token
-    /// is received, so a transient provider error does not silently reuse the
-    /// token that the stream server just rejected.
+    /// cache too. Retain this until a valid fresh token is actually stored.
     private var bypassProviderCache: Set<String> = []
-    /// Callers waiting on a mint that is already on the wire, keyed the same
-    /// way as the cache. One binding is one request no matter how many videos
-    /// ask at once — a cold provider used to be asked three times over while
-    /// its first answer was still coming, and all three timed out.
-    private var inFlight: [String: [(Result<String, Error>) -> Void]] = [:]
+    /// A generation prevents a slow response from an invalidated mint from
+    /// restoring a rejected token to cache after a newer playback has started.
+    private var generations: [String: Int] = [:]
+    private var inFlight: [String: InFlightMint] = [:]
     private let lock = NSLock()
 
     init(transport: HTTPTransport = ServiceContainer.transport) {
         self.transport = transport
     }
 
-    /// - Parameter client: which client's attestation the token must carry.
-    ///   The stream server checks it against the client that minted the
-    ///   playback URL, so a WEB token is refused on a television's stream.
     func fetchSessionToken(
         identifier: String,
         client: String,
@@ -78,21 +78,28 @@ final class RemotePoTokenService: PoTokenProvider {
             completion(.failure(ProviderError.notConfigured))
             return
         }
-        // Join an existing mint rather than starting a second one. The owner
-        // builds the request; waiters must not consume the bypass-cache flag.
-        guard startMint(key: key, waiter: completion) else {
+        // Joining a mint does not consume or clear the provider-cache bypass.
+        guard let generation = startMint(key: key, waiter: completion) else {
             AppLog.poToken("mint already in flight for \(key)")
             return
         }
         guard let request = mintRequest(
             endpoint: endpoint, identifier: identifier, client: client
         ) else {
-            finishMint(key: key, result: .failure(ProviderError.notConfigured))
+            finishMint(
+                key: key,
+                generation: generation,
+                result: .failure(ProviderError.notConfigured)
+            )
             return
         }
         AppLog.poToken("requesting pot for \(identifier) via \(endpoint.host ?? "")")
         transport.send(request, cancellationToken: nil) { [weak self] result in
-            self?.handle(result: result, identifier: key)
+            self?.handle(
+                result: result,
+                identifier: key,
+                generation: generation
+            )
         }
     }
 
@@ -116,28 +123,50 @@ final class RemotePoTokenService: PoTokenProvider {
 
     private func handle(
         result: Result<HTTPResponse, Error>,
-        identifier: String
+        identifier: String,
+        generation: Int
     ) {
         switch result {
         case .failure(let error):
             AppLog.poToken("pot request failed: \(error.localizedDescription)")
-            finishMint(key: identifier, result: .failure(error))
+            finishMint(
+                key: identifier,
+                generation: generation,
+                result: .failure(error)
+            )
         case .success(let response):
             guard (200..<300).contains(response.status) else {
                 AppLog.poToken("pot provider HTTP \(response.status)")
-                finishMint(key: identifier, result: .failure(ProviderError.badResponse))
+                finishMint(
+                    key: identifier,
+                    generation: generation,
+                    result: .failure(ProviderError.badResponse)
+                )
                 return
             }
             guard let token = parseToken(response.data), !token.isEmpty else {
                 AppLog.poToken("pot response missing or invalid poToken (HTTP \(response.status))")
-                finishMint(key: identifier, result: .failure(ProviderError.badResponse))
+                finishMint(
+                    key: identifier,
+                    generation: generation,
+                    result: .failure(ProviderError.badResponse)
+                )
+                return
+            }
+            guard storeToken(token, for: identifier, generation: generation) else {
+                // The request was invalidated while its HTTP response was in
+                // flight. Its callbacks were already failed by invalidateToken.
+                AppLog.poToken("ignoring stale pot response for \(identifier)")
                 return
             }
             AppLog.poToken(
                 "got pot for \(identifier) len=\(token.count) tail=\(token.suffix(4))"
             )
-            storeToken(token, for: identifier)
-            finishMint(key: identifier, result: .success(token))
+            finishMint(
+                key: identifier,
+                generation: generation,
+                result: .success(token)
+            )
         }
     }
 
@@ -154,9 +183,14 @@ final class RemotePoTokenService: PoTokenProvider {
     func invalidateToken(identifier: String, client: String) {
         let key = "\(client)|\(identifier)"
         lock.lock()
-        defer { lock.unlock() }
+        generations[key, default: 0] += 1
         cache[key] = nil
         bypassProviderCache.insert(key)
+        let waiters = inFlight.removeValue(forKey: key)?.waiters ?? []
+        lock.unlock()
+        // A caller waiting on a mint that was just invalidated must not receive
+        // its potentially rejected token. It can start a new request instead.
+        waiters.forEach { $0(.failure(ProviderError.invalidated)) }
     }
 
     /// `bypass_cache` asks the bgutil provider to re-mint instead of serving
@@ -182,9 +216,18 @@ final class RemotePoTokenService: PoTokenProvider {
         return entry.token
     }
 
-    private func storeToken(_ token: String, for identifier: String) {
+    @discardableResult
+    private func storeToken(
+        _ token: String,
+        for identifier: String,
+        generation: Int
+    ) -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        guard generations[identifier, default: 0] == generation,
+              inFlight[identifier]?.generation == generation else {
+            return false
+        }
         let now = Date()
         cache = cache.filter {
             now.timeIntervalSince($0.value.minted) < Self.tokenTTL
@@ -197,28 +240,45 @@ final class RemotePoTokenService: PoTokenProvider {
         }
         cache[identifier] = CachedMint(token: token, minted: now)
         bypassProviderCache.remove(identifier)
-    }
-
-    /// Registers a waiter. `true` means this caller owns the mint and must
-    /// send the request; `false` means one is already on the wire.
-    private func startMint(
-        key: String, waiter: @escaping (Result<String, Error>) -> Void
-    ) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard inFlight[key] == nil else {
-            inFlight[key]?.append(waiter)
-            return false
-        }
-        inFlight[key] = [waiter]
         return true
     }
 
-    /// Answers everyone who waited on this binding. Called off the lock so a
-    /// waiter is free to ask for another token from its own callback.
-    private func finishMint(key: String, result: Result<String, Error>) {
+    /// Registers a waiter. The owner receives the active generation and sends
+    /// the request; joined callers wait for that generation's result.
+    private func startMint(
+        key: String,
+        waiter: @escaping (Result<String, Error>) -> Void
+    ) -> Int? {
         lock.lock()
-        let waiters = inFlight.removeValue(forKey: key) ?? []
+        defer { lock.unlock() }
+        let generation = generations[key, default: 0]
+        if var current = inFlight[key], current.generation == generation {
+            current.waiters.append(waiter)
+            inFlight[key] = current
+            return nil
+        }
+        inFlight[key] = InFlightMint(
+            generation: generation,
+            waiters: [waiter]
+        )
+        return generation
+    }
+
+    /// Answers everyone who waited on this exact mint generation. A response
+    /// from a superseded generation cannot complete a newer request.
+    private func finishMint(
+        key: String,
+        generation: Int,
+        result: Result<String, Error>
+    ) {
+        lock.lock()
+        guard let current = inFlight[key],
+              current.generation == generation else {
+            lock.unlock()
+            return
+        }
+        inFlight.removeValue(forKey: key)
+        let waiters = current.waiters
         lock.unlock()
         waiters.forEach { $0(result) }
     }
