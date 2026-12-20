@@ -95,13 +95,27 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     /// its queue, cache and page generation, preventing simultaneous captures from
     /// overwriting one another's JavaScript bridge state.
     private var isPoolWorker = false
-    private lazy var pageWorkers: [WebsiteSessionCapture] = [
-        WebsiteSessionCapture(poolWorker: true),
-        WebsiteSessionCapture(poolWorker: true)
-    ]
+    private let poolLock = NSLock()
+    private var storedPageWorkers: [WebsiteSessionCapture]?
     private var nextPoolWorkerIndex = 0
 
     private override init() { super.init() }
+
+    /// Lazy creation is guarded because the coordinator's cache lookup can run
+    /// on a playback queue while fetch routing is dispatched to the main queue.
+    private func poolWorkers() -> [WebsiteSessionCapture] {
+        poolLock.lock()
+        defer { poolLock.unlock() }
+        if let storedPageWorkers {
+            return storedPageWorkers
+        }
+        let workers = [
+            WebsiteSessionCapture(poolWorker: true),
+            WebsiteSessionCapture(poolWorker: true)
+        ]
+        storedPageWorkers = workers
+        return workers
+    }
 
     private convenience init(poolWorker: Bool) {
         self.init()
@@ -109,19 +123,20 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     }
 
     private func pageWorker(for videoId: String) -> WebsiteSessionCapture {
-        if let existing = pageWorkers.first(where: { $0.owns(videoId: videoId) }) {
+        let workers = poolWorkers()
+        if let existing = workers.first(where: { $0.owns(videoId: videoId) }) {
             return existing
         }
-        let index = pageWorkers.indices.min { lhs, rhs in
-            let left = pageWorkers[lhs].pendingCaptureCount
-            let right = pageWorkers[rhs].pendingCaptureCount
+        let index = workers.indices.min { lhs, rhs in
+            let left = workers[lhs].pendingCaptureCount
+            let right = workers[rhs].pendingCaptureCount
             if left == right {
                 return lhs == nextPoolWorkerIndex
             }
             return left < right
         } ?? 0
-        nextPoolWorkerIndex = (index + 1) % pageWorkers.count
-        return pageWorkers[index]
+        nextPoolWorkerIndex = (index + 1) % workers.count
+        return workers[index]
     }
 
     private var pendingCaptureCount: Int {
@@ -156,7 +171,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     func cachedSession(for videoId: String) -> WebsiteSessionSnapshot? {
         if !isPoolWorker {
-            for worker in pageWorkers {
+            for worker in poolWorkers() {
                 if let session = worker.cachedSession(for: videoId) {
                     return session
                 }
@@ -247,7 +262,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                          completion: @escaping (Result<WebsiteSessionSnapshot, Error>) -> Void) {
         guard isPoolWorker else {
             DispatchQueue.main.async {
-                guard let worker = self.pageWorkers.first(where: { $0.ownsRetainedPage(videoId: videoId) }) else {
+                guard let worker = self.poolWorkers().first(where: { $0.ownsRetainedPage(videoId: videoId) }) else {
                     completion(.failure(CaptureError.noPageForAdRuleRetry))
                     return
                 }
@@ -315,7 +330,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     func noteStreamProtectionStatus(videoId: String, sessionID: UUID, status: Int) {
         guard (1...3).contains(status) else { return }
         guard isPoolWorker else {
-            pageWorkers.first(where: { $0.owns(sessionID: sessionID, videoId: videoId) })?
+            poolWorkers().first(where: { $0.owns(sessionID: sessionID, videoId: videoId) })?
                 .noteStreamProtectionStatus(videoId: videoId, sessionID: sessionID, status: status)
             return
         }
@@ -362,7 +377,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     /// The next playback must mint a fresh page-bound session, not reuse this one.
     func invalidate(videoId: String, sessionID: UUID) {
         guard isPoolWorker else {
-            pageWorkers.first(where: { $0.owns(sessionID: sessionID, videoId: videoId) })?
+            poolWorkers().first(where: { $0.owns(sessionID: sessionID, videoId: videoId) })?
                 .invalidate(videoId: videoId, sessionID: sessionID)
             return
         }
@@ -497,7 +512,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 Self.adRuleLock.lock()
                 Self.preferredAdRuleIndex = 0
                 Self.adRuleLock.unlock()
-                self.pageWorkers.forEach { $0.reset() }
+                self.poolWorkers().forEach { $0.reset() }
             }
             return
         }
@@ -700,7 +715,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                         if nextError == nil, (nextResult as? String) == "advanced" {
                             self.playerWatchdogAttempts = 0
                             AppLog.player("website session: advanced MWEB ad rule for " + videoId)
-                            self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration), delay: 1
+                            self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration, delay: 1)
                         } else {
                             AppLog.player("website session: MWEB ad rules exhausted for " + videoId)
                             self.finish(
@@ -715,7 +730,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 if error == nil, (result as? String) == "active" {
                     // The page is already playing/buffering; do not interrupt it
                     // or spend a recovery attempt just because capture is late.
-                    self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration), delay: 1
+                    self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration, delay: 1)
                     return
                 }
                 self.playerWatchdogAttempts += 1
@@ -723,7 +738,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 AppLog.player("website session: player watchdog attempt "
                     + String(attempt) + " for " + videoId
                     + (error == nil ? " -> " + String(describing: result ?? "nil") : " failed"))
-                self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration), delay: 1
+                self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration, delay: 1)
             }
         }
     }
