@@ -458,20 +458,22 @@ final class SABRFetcher {
         return true
     }
 
-    /// Records the first protection status across both media tracks.
-    /// Returns true only when this is the first status and it is pending.
+    /// Records protection status across both media tracks, matching Morphe's
+    /// session lifecycle: an initial pending status is only tolerated when the
+    /// server first signalled that it was waiting for session ads.
     func recordStreamProtectionStatus(
         _ status: Int,
         sessionGeneration expectedGeneration: Int
-    ) -> (isInitialPending: Bool, accepted: Bool) {
+    ) -> (isInitialPending: Bool, shouldFailInitialPending: Bool, accepted: Bool) {
         lock.lock()
         defer { lock.unlock() }
         guard !stopped, sessionGeneration == expectedGeneration else {
-            return (false, false)
+            return (false, false, false)
         }
         let isInitialPending = lastStreamProtectionStatus == nil && status == 2
+        let shouldFailInitialPending = isInitialPending && !adsInSession
         lastStreamProtectionStatus = status
-        return (isInitialPending, true)
+        return (isInitialPending, shouldFailInitialPending, true)
     }
 
     func recordDeliveredRange(
