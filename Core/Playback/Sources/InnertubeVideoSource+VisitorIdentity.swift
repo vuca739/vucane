@@ -195,6 +195,9 @@ extension InnertubeVideoSource {
                 + "\(attempt + 1)/\(VisitorIdentityRetryPolicy.maxAttempts)"
         )
         VisitorIdentityProvider.shared.discardVisitorData(for: client)
+        InnertubeSession.clearFallbackVisitorData(
+            reason: "VISIONOS pcm2=yes attestation A/B test"
+        )
         InnertubeSession.advanceIdentityGeneration(
             reason: "VISIONOS pcm2=yes attestation A/B test"
         )
