@@ -15,11 +15,14 @@ extension InnertubeClient {
                 videoId: videoId,
                 client: client
             )
-            // `LOGIN_REQUIRED` here is YouTube's bot check, not a real
-            // sign-in problem — the flagged visitor identity is cached for
-            // 24h, so drop it or every source keeps failing until it expires.
+            // `LOGIN_REQUIRED` is tracked by the fallback chain. Preserve
+            // per-client Visitor IDs here so Morphe's age-aware replacement
+            // policy can decide whether this exact signed-out identity is stale.
             if isBotCheck(json) {
-                InnertubeSession.invalidateVisitorIdentity()
+                InnertubeSession.invalidateVisitorIdentity(
+                    reason: "player LOGIN_REQUIRED",
+                    discardClientCaches: false
+                )
                 onBotCheck()
             }
             return nil
