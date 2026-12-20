@@ -18,10 +18,12 @@ final class FallbackChainSource: VideoSource {
     /// Sources already built, by step id — a step is built once per video and
     /// reused if the chain comes back to it.
     private var built: [String: VideoSource] = [:]
-    /// A bot-checked client may be retried once at the end of the chain, as in
-    /// Morphe. This is per video so a failed retry cannot create a loop.
-    private var retriedBotCheckVideos = Set<String>()
+    /// Stable operation identity shared by every source attempt in this chain.
+    private var currentPlaybackID: UUID?
+    private var currentCancellationToken: CancellationToken?
     private var currentVideoId: String?
+    /// A rejected visitor identity can be retried only once for an operation.
+    private var didRetryBotCheck = false
     /// The step answering playback and quality questions right now.
     private(set) var active: VideoSource?
     private(set) var activeIndex = 0
@@ -45,14 +47,24 @@ final class FallbackChainSource: VideoSource {
         cancellation: CancellationToken?,
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
-        if let currentVideoId, currentVideoId != videoId {
-            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: currentVideoId)
+        if let currentPlaybackID {
+            VisitorIdentityProvider.shared.clearPendingBotCheck(
+                playbackID: currentPlaybackID
+            )
         }
+        let operationToken = cancellation ?? CancellationToken()
+        let playbackID = operationToken.identifier
+        currentPlaybackID = playbackID
+        currentCancellationToken = operationToken
         currentVideoId = videoId
-        retriedBotCheckVideos.removeAll()
-        VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
+        didRetryBotCheck = false
+        VisitorIdentityProvider.shared.clearPendingBotCheck(playbackID: playbackID)
         attempt(
-            from: 0, videoId: videoId, cancellation: cancellation, completion: completion
+            from: 0,
+            videoId: videoId,
+            playbackID: playbackID,
+            cancellation: operationToken,
+            completion: completion
         )
     }
 
@@ -63,10 +75,15 @@ final class FallbackChainSource: VideoSource {
         cancellation: CancellationToken?,
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
+        let operationToken = cancellation ?? currentCancellationToken ?? CancellationToken()
+        let playbackID = currentPlaybackID ?? operationToken.identifier
+        currentPlaybackID = playbackID
+        currentCancellationToken = operationToken
         attempt(
             from: activeIndex + 1,
             videoId: videoId,
-            cancellation: cancellation,
+            playbackID: playbackID,
+            cancellation: operationToken,
             completion: completion
         )
     }
@@ -121,10 +138,15 @@ final class FallbackChainSource: VideoSource {
     }
 
     func releaseResources() {
-        if let currentVideoId {
-            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: currentVideoId)
+        if let currentPlaybackID {
+            VisitorIdentityProvider.shared.clearPendingBotCheck(
+                playbackID: currentPlaybackID
+            )
         }
+        currentPlaybackID = nil
+        currentCancellationToken = nil
         currentVideoId = nil
+        didRetryBotCheck = false
         built.values.forEach { $0.releaseResources() }
         built.removeAll()
         active = nil
@@ -146,21 +168,24 @@ final class FallbackChainSource: VideoSource {
     private func attempt(
         from index: Int,
         videoId: String,
+        playbackID: UUID,
         cancellation: CancellationToken?,
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
+        guard cancellation?.isCancelled != true else {
+            VisitorIdentityProvider.shared.clearPendingBotCheck(playbackID: playbackID)
+            return
+        }
         guard index < steps.count else {
             retryAfterBotCheckIfNeeded(
                 videoId: videoId,
+                playbackID: playbackID,
                 cancellation: cancellation,
                 completion: completion
             )
             return
         }
-        guard cancellation?.isCancelled != true else {
-            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
-            return
-        }
+
         let step = steps[index]
         let source = source(for: step)
         active = source
@@ -175,6 +200,7 @@ final class FallbackChainSource: VideoSource {
                 source: source,
                 index: index,
                 videoId: videoId,
+                playbackID: playbackID,
                 cancellation: cancellation,
                 completion: completion
             )
@@ -183,14 +209,15 @@ final class FallbackChainSource: VideoSource {
 
     private func retryAfterBotCheckIfNeeded(
         videoId: String,
+        playbackID: UUID,
         cancellation: CancellationToken?,
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
-        guard !retriedBotCheckVideos.contains(videoId),
+        guard !didRetryBotCheck,
               let identityKey = VisitorIdentityProvider.shared.consumeRetryableBotCheck(
-                videoId: videoId
+                playbackID: playbackID
               ) else {
-            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
+            VisitorIdentityProvider.shared.clearPendingBotCheck(playbackID: playbackID)
             completion(.failure(Self.exhaustedError))
             return
         }
@@ -206,9 +233,9 @@ final class FallbackChainSource: VideoSource {
             completion(.failure(Self.exhaustedError))
             return
         }
-        let retryStep = steps[retryIndex]
 
-        retriedBotCheckVideos.insert(videoId)
+        didRetryBotCheck = true
+        let retryStep = steps[retryIndex]
         let retrySource = source(for: retryStep)
         active = retrySource
         activeIndex = retryIndex
@@ -226,7 +253,7 @@ final class FallbackChainSource: VideoSource {
                 AppLog.player(
                     "chain: fresh-identity retry failed (\(error.localizedDescription))"
                 )
-                VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
+                VisitorIdentityProvider.shared.clearPendingBotCheck(playbackID: playbackID)
                 completion(.failure(Self.exhaustedError))
             }
         }
@@ -239,12 +266,13 @@ final class FallbackChainSource: VideoSource {
         source: VideoSource,
         index: Int,
         videoId: String,
+        playbackID: UUID,
         cancellation: CancellationToken?,
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
         if case .success = result {
             resolvePendingBotCheck(
-                videoId: videoId,
+                playbackID: playbackID,
                 successfulSource: source
             )
             completion(result)
@@ -259,6 +287,7 @@ final class FallbackChainSource: VideoSource {
             self?.attempt(
                 from: index + 1,
                 videoId: videoId,
+                playbackID: playbackID,
                 cancellation: cancellation,
                 completion: completion
             )
@@ -266,21 +295,21 @@ final class FallbackChainSource: VideoSource {
     }
 
     private func resolvePendingBotCheck(
-        videoId: String,
+        playbackID: UUID,
         successfulSource: VideoSource
     ) {
         guard let innertubeSource = successfulSource as? InnertubeVideoSource else {
-            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
+            VisitorIdentityProvider.shared.clearPendingBotCheck(playbackID: playbackID)
             return
         }
         switch innertubeSource.client.authorization {
         case .anonymous:
             VisitorIdentityProvider.shared.resolveBotCheckAfterAnonymousPlayback(
-                videoId: videoId,
+                playbackID: playbackID,
                 successfulClientIdentityKey: innertubeSource.client.visitorIdentityKey
             )
         case .bearer:
-            VisitorIdentityProvider.shared.clearPendingBotCheck(videoId: videoId)
+            VisitorIdentityProvider.shared.clearPendingBotCheck(playbackID: playbackID)
         }
     }
 
