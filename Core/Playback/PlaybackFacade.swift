@@ -202,7 +202,7 @@ extension PlaybackFacade {
             AppLog.player("recovery: retries spent, giving up")
             return false
         }
-        AppLog.player("recovery attempt \\(recoveryAttempts)")
+        AppLog.player("recovery attempt \(recoveryAttempts)")
         return true
     }
 
