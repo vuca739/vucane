@@ -280,12 +280,22 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                     origin: session.origin,
                     referer: session.referer
                 )
+                var resultSnapshot = refreshed
                 self.cacheLock.lock()
                 if let entry = self.cache[session.videoId] {
-                    self.cache[session.videoId] = CachedSession(value: refreshed, created: entry.created)
+                    if entry.value.sessionID == session.sessionID {
+                        // Only refresh the exact page-bound session we read.
+                        // A newer capture may have replaced it while WebKit was
+                        // asynchronously enumerating cookies.
+                        self.cache[session.videoId] = CachedSession(value: refreshed, created: entry.created)
+                    } else {
+                        // Do not hand an obsolete snapshot back to playback or
+                        // overwrite the newer session's cookies and identity.
+                        resultSnapshot = entry.value
+                    }
                 }
                 self.cacheLock.unlock()
-                completion(refreshed)
+                completion(resultSnapshot)
             }
         }
     }
