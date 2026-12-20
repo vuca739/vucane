@@ -32,6 +32,12 @@ final class RemotePoTokenService: PoTokenProvider {
     private struct CachedMint {
         let token: String
         let minted: Date
+        let expiresAt: Date
+    }
+
+    private struct ParsedToken {
+        let value: String
+        let expiresAt: Date?
     }
 
     private struct InFlightMint {
@@ -144,8 +150,9 @@ final class RemotePoTokenService: PoTokenProvider {
                 )
                 return
             }
-            guard let token = parseToken(response.data), !token.isEmpty else {
-                AppLog.poToken("pot response missing or invalid poToken (HTTP \(response.status))")
+            guard let token = parseToken(response.data, expectedBinding: Self.binding(from: identifier)),
+                  !token.value.isEmpty else {
+                AppLog.poToken("pot response missing, invalid, or incorrectly bound (HTTP \(response.status))")
                 finishMint(
                     key: identifier,
                     generation: generation,
@@ -153,31 +160,64 @@ final class RemotePoTokenService: PoTokenProvider {
                 )
                 return
             }
-            guard storeToken(token, for: identifier, generation: generation) else {
+            let localExpiry = Date().addingTimeInterval(Self.tokenTTL)
+            let expiresAt = min(token.expiresAt ?? localExpiry, localExpiry)
+            guard expiresAt.timeIntervalSinceNow > 0,
+                  storeToken(token.value, expiresAt: expiresAt, for: identifier, generation: generation) else {
                 // The request was invalidated while its HTTP response was in
                 // flight. Its callbacks were already failed by invalidateToken.
                 AppLog.poToken("ignoring stale pot response for \(identifier)")
                 return
             }
             AppLog.poToken(
-                "got pot for \(identifier) len=\(token.count) tail=\(token.suffix(4))"
+                "got pot for \(identifier) len=\(token.value.count) " +
+                "expiresIn=\(Int(expiresAt.timeIntervalSinceNow))s"
             )
             finishMint(
                 key: identifier,
                 generation: generation,
-                result: .success(token)
+                result: .success(token.value)
             )
         }
     }
 
-    private func parseToken(_ data: Data) -> String? {
-        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        guard let token = (json?["poToken"] ?? json?["po_token"]) as? String,
+    private func parseToken(
+        _ data: Data,
+        expectedBinding: String
+    ) -> ParsedToken? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = (json["poToken"] ?? json["po_token"]) as? String,
               let decoded = SABRDelivery.decodeConfig(token),
               decoded.count >= 50 else {
             return nil
         }
-        return token
+        // Newer providers echo the content binding. Older compatible forks
+        // may omit it, so validate when present rather than rejecting them.
+        if let returnedBinding = json["contentBinding"] as? String,
+           returnedBinding != expectedBinding {
+            AppLog.poToken("provider returned a token for a different content binding")
+            return nil
+        }
+        let expiry: Date?
+        if let value = json["expiresAt"] as? String {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            expiry = formatter.date(from: value)
+                ?? ISO8601DateFormatter().date(from: value)
+        } else if let timestamp = json["expiresAt"] as? NSNumber {
+            expiry = Date(timeIntervalSince1970: timestamp.doubleValue)
+        } else {
+            expiry = nil
+        }
+        return ParsedToken(value: token, expiresAt: expiry)
+    }
+
+    /// Current BgUtil content bindings for playback tokens are the video ID.
+    private static func binding(from cacheKey: String) -> String {
+        guard let separator = cacheKey.firstIndex(of: "|") else {
+            return cacheKey
+        }
+        return String(cacheKey[cacheKey.index(after: separator)...])
     }
 
     func invalidateToken(identifier: String, client: String) {
@@ -229,6 +269,7 @@ final class RemotePoTokenService: PoTokenProvider {
     @discardableResult
     private func storeToken(
         _ token: String,
+        expiresAt: Date,
         for identifier: String,
         generation: Int
     ) -> Bool {
@@ -239,16 +280,14 @@ final class RemotePoTokenService: PoTokenProvider {
             return false
         }
         let now = Date()
-        cache = cache.filter {
-            now.timeIntervalSince($0.value.minted) < Self.tokenTTL
-        }
+        cache = cache.filter { $0.value.expiresAt > now }
         if cache[identifier] == nil, cache.count >= Self.maxCachedTokens,
            let oldest = cache.min(by: {
                $0.value.minted < $1.value.minted
            })?.key {
             cache.removeValue(forKey: oldest)
         }
-        cache[identifier] = CachedMint(token: token, minted: now)
+        cache[identifier] = CachedMint(token: token, minted: now, expiresAt: expiresAt)
         bypassProviderCache.remove(identifier)
         return true
     }
