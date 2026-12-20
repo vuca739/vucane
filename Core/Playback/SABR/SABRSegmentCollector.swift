@@ -184,9 +184,10 @@ final class SABRSegmentCollector {
     private func noteReloadPlayerResponse(_ payload: Data) {
         let token = Self.findReloadToken(in: payload, depth: 0)
         if token == nil {
+            let head = payload.prefix(64).map { String(format: "%02x", $0) }.joined()
             AppLog.hls(
                 "sabr reload-player-response without a readable token " +
-                "(\(payload.count)B); refreshing without it"
+                "(\(payload.count)B, head \(head)); refreshing without it"
             )
         } else {
             AppLog.hls("sabr requested player response reload")
