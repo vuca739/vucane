@@ -270,7 +270,12 @@ extension PlaybackFacade {
     }
 
     func reset() {
+        // A video switch ends the old source's lifetime. In particular, this
+        // closes any SABR session and loopback server before the next video
+        // starts resolving, instead of letting the previous stream outlive it.
+        activeVideoSource?.releaseResources()
         activeVideoSource = nil
+        activeChain = nil
         watchtimeTracker.stop()
         currentVideoId = nil
         currentApiClient = nil
