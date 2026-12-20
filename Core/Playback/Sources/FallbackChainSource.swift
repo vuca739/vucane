@@ -50,6 +50,7 @@ final class FallbackChainSource: VideoSource {
             VisitorIdentityProvider.shared.clearPendingBotCheck(
                 playbackID: currentPlaybackID
             )
+            currentCancellationToken?.cancel()
         }
         let operationToken = cancellation ?? CancellationToken()
         let playbackID = operationToken.identifier
@@ -141,6 +142,7 @@ final class FallbackChainSource: VideoSource {
                 playbackID: currentPlaybackID
             )
         }
+        currentCancellationToken?.cancel()
         currentPlaybackID = nil
         currentCancellationToken = nil
         didRetryBotCheck = false
