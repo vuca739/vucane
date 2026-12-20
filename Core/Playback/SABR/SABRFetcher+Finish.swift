@@ -113,6 +113,7 @@ extension SABRFetcher {
                 retryCount: context.protectionRetryCount,
                 reloadRetryCount: context.reloadRetryCount,
                 websiteSessionID: context.websiteSessionID,
+                sessionGeneration: context.sessionGeneration,
                 completion: completion
             )
             return
@@ -245,9 +246,21 @@ extension SABRFetcher {
         retryCount: Int,
         reloadRetryCount: Int,
         websiteSessionID: UUID?,
+        sessionGeneration: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         AppLog.hls("sabr \(collector.noMediaLine)")
+        if isWaitingForSessionAds(sessionGeneration: sessionGeneration) {
+            AppLog.hls("sabr website session is waiting for ads; advancing to the next MWEB ad rule")
+            reloadAndRetry(
+                SABRFetcher.adRuleRetryToken,
+                request: collector.request,
+                retryCount: reloadRetryCount,
+                websiteSessionID: websiteSessionID,
+                completion: completion
+            )
+            return
+        }
         guard collector.streamProtectionStatus == 2 else {
             // A response without media and without an attestation-pending status
             // is not a reusable website session. Retire it before the next play.
