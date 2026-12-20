@@ -43,8 +43,13 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     private let cacheLock = NSLock()
     private var cache: [String: CachedSession] = [:]
-    /// Latest UMP stream-protection status observed for each captured website session.
-    private var streamProtectionStates: [String: Int] = [:]
+    /// Timestamped UMP protection state, scoped to the captured video session.
+    private struct StreamProtectionState {
+        let status: Int
+        let updatedAt: Date
+    }
+    private var streamProtectionStates: [String: StreamProtectionState] = [:]
+    private static let attestationPendingTTL: TimeInterval = 30
     private var queue: [String] = []
     private var queuedWaiters: [String: [(Result<WebsiteSessionSnapshot, Error>) -> Void]] = [:]
     private var activeVideoID: String?
@@ -67,9 +72,19 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         defer { cacheLock.unlock() }
         // A status-3 session needs a new page-bound attestation, not another
         // playback attempt with the same cached token and stream URL.
-        guard streamProtectionStates[videoId] != 3,
-              let entry = cache[videoId],
-              Date().timeIntervalSince(entry.created) < Self.sessionTTL else { return nil }
+        let now = Date()
+        if let state = streamProtectionStates[videoId] {
+            // A pending attestation that never resolves must not keep an old
+            // page-bound session reusable forever. Status 3 always requires
+            // a newly attested page.
+            if state.status == 3 { return nil }
+            if state.status == 2,
+               now.timeIntervalSince(state.updatedAt) >= Self.attestationPendingTTL {
+                return nil
+            }
+        }
+        guard let entry = cache[videoId],
+              now.timeIntervalSince(entry.created) < Self.sessionTTL else { return nil }
         return entry.value
     }
 
@@ -126,7 +141,10 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     func noteStreamProtectionStatus(videoId: String, status: Int) {
         guard (1...3).contains(status) else { return }
         cacheLock.lock()
-        streamProtectionStates[videoId] = status
+        streamProtectionStates[videoId] = StreamProtectionState(status: status, updatedAt: Date())
+        // Bound the state map to recently active sessions.
+        let cutoff = Date().addingTimeInterval(-Self.sessionTTL)
+        streamProtectionStates = streamProtectionStates.filter { $0.value.updatedAt >= cutoff }
         cacheLock.unlock()
         let label: String
         switch status {
