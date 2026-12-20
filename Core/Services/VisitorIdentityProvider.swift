@@ -138,7 +138,7 @@ final class VisitorIdentityProvider {
     /// old enough to rotate. The pending check is consumed either way.
     func consumeRetryableBotCheck(playbackID: UUID) -> String? {
         lock.lock()
-        let pending = pendingBotChecks.removeValue(forKey: videoId)
+        let pending = pendingBotChecks.removeValue(forKey: playbackID)
         lock.unlock()
         guard let pending else {
             return nil
