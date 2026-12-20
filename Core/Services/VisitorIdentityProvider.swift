@@ -12,6 +12,12 @@ final class VisitorIdentityProvider {
         var completions: [(String?) -> Void]
     }
 
+    struct PendingBotCheck {
+        let cacheKey: String
+        let clientIdentityKey: String
+        let visitorData: String?
+    }
+
     static let storageKey = "Opaline.innertube.visitorIdentityCache"
     static let cacheLifetime: TimeInterval = 30 * 24 * 60 * 60
     static let minimumVisitorAgeAfterBotCheck: TimeInterval = 60
@@ -22,6 +28,7 @@ final class VisitorIdentityProvider {
     var cache: [String: CacheEntry]
     var inFlight: [String: InFlightRequest] = [:]
     var retryAfter: [String: Date] = [:]
+    var pendingBotChecks: [String: PendingBotCheck] = [:]
 
     private init() {
         cache = Self.loadCache()
@@ -90,10 +97,72 @@ final class VisitorIdentityProvider {
         }
     }
 
+    /// Holds the first signed-out LOGIN_REQUIRED observed during a playback
+    /// chain. The chain resolves it after another anonymous client succeeds,
+    /// or retries the original identity once after all configured sources fail.
+    func noteBotCheckedVisitorData(
+        videoId: String,
+        client: PlaybackClient,
+        visitorData: String?
+    ) {
+        let pending = PendingBotCheck(
+            cacheKey: cacheKey(for: client, authorization: nil),
+            clientIdentityKey: client.visitorIdentityKey,
+            visitorData: visitorData
+        )
+        lock.lock()
+        if pendingBotChecks[videoId] == nil {
+            pendingBotChecks[videoId] = pending
+        }
+        lock.unlock()
+    }
+
+    func resolveBotCheckAfterAnonymousPlayback(
+        videoId: String,
+        successfulClientIdentityKey: String
+    ) {
+        lock.lock()
+        let pending = pendingBotChecks.removeValue(forKey: videoId)
+        lock.unlock()
+        guard let pending,
+              pending.clientIdentityKey != successfulClientIdentityKey else {
+            return
+        }
+        _ = discardBotCheckedVisitorData(
+            pending.visitorData,
+            cacheKey: pending.cacheKey
+        )
+    }
+
+    /// Returns the rejected client's identity key only when its cached ID is
+    /// old enough to rotate. The pending check is consumed either way.
+    func consumeRetryableBotCheck(videoId: String) -> String? {
+        lock.lock()
+        let pending = pendingBotChecks.removeValue(forKey: videoId)
+        lock.unlock()
+        guard let pending else {
+            return nil
+        }
+        guard discardBotCheckedVisitorData(
+            pending.visitorData,
+            cacheKey: pending.cacheKey
+        ) else {
+            return nil
+        }
+        return pending.clientIdentityKey
+    }
+
+    func clearPendingBotCheck(videoId: String) {
+        lock.lock()
+        pendingBotChecks.removeValue(forKey: videoId)
+        lock.unlock()
+    }
+
     func discardAllVisitorData() {
         lock.lock()
         cache.removeAll()
         retryAfter.removeAll()
+        pendingBotChecks.removeAll()
         let callbacks = inFlight.values.flatMap(\.completions)
         inFlight.removeAll()
         persistCacheLocked()
