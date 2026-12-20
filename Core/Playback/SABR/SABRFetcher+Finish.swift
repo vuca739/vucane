@@ -135,7 +135,14 @@ extension SABRFetcher {
         }
         AppLog.hls("sabr: refreshing player response (\(retryCount + 1)/2)")
         reloadSession(token: token) { [weak self] result in
-            guard let self, !self.isStopped else { return }
+            guard let self else {
+                completion(.failure(SABRError.stalled))
+                return
+            }
+            guard !self.isStopped else {
+                completion(.failure(SABRError.stalled))
+                return
+            }
             switch result {
             case .failure(let error):
                 if token == SABRFetcher.adRuleRetryToken {
@@ -229,7 +236,11 @@ extension SABRFetcher {
             DispatchQueue.global(qos: .userInitiated).asyncAfter(
                 deadline: .now() + Double(delayMs) / 1_000
             ) { [weak self] in
-                self?.fetch(
+                guard let self else {
+                    completion(.failure(SABRError.stalled))
+                    return
+                }
+                self.fetch(
                     collector.request,
                     protectionRetryCount: retryCount + 1,
                     reloadRetryCount: reloadRetryCount,
