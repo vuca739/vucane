@@ -85,6 +85,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private var cookieSnapshotGeneration = 0
     private var generation = 0
     private var playerWatchdogAttempts = 0
+    private var adShownForActiveVideo = false
     private var activePageAttempt = 0
     private var capturedGeneration: Int?
     private var activeCaptureStartedAt: Date?
@@ -288,6 +289,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             // reuse this page for a different video before the retry completes.
             self.activeVideoID = videoId
             self.activeWaiters = [completion]
+            self.adShownForActiveVideo = false
             self.idlePageCloseWorkItem?.cancel()
             self.activeCaptureStartedAt = Date()
             self.generation += 1
@@ -542,6 +544,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let videoId = queue.removeFirst()
         activeVideoID = videoId
         activeWaiters = queuedWaiters.removeValue(forKey: videoId) ?? []
+        adShownForActiveVideo = false
         idlePageCloseWorkItem?.cancel()
         activeCaptureStartedAt = Date()
         activePageAttempt = 1
@@ -812,8 +815,35 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
               message.frameInfo.securityOrigin.protocol == "https",
               frameHost == "youtube.com" || frameHost.hasSuffix(".youtube.com"),
               let payload = message.body as? [String: Any],
-              let videoId = payload["videoId"] as? String, videoId == activeVideoID,
-              let rawURL = payload["url"] as? String,
+              let videoId = payload["videoId"] as? String, videoId == activeVideoID else { return }
+
+        // Morphe detects an ad in the website player and reloads the requested
+        // content in the same page before accepting any SABR data from that ad.
+        if payload["adShowing"] as? Bool == true {
+            guard !adShownForActiveVideo, let view = webView else { return }
+            adShownForActiveVideo = true
+            AppLog.player("website session: detected in-player ad; reloading requested video " + videoId)
+            let script = """
+            (function () {
+              var id = '\(videoId)';
+              var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+              if (!p || !p.loadVideoById) return 'no-player';
+              p.loadVideoById(id);
+              if (p.mute) p.mute();
+              if (p.playVideo) p.playVideo();
+              return 'reloaded';
+            })();
+            """
+            view.evaluateJavaScript(script) { [weak self] result, error in
+                guard let self, self.activeVideoID == videoId else { return }
+                if error != nil || (result as? String) != "reloaded" {
+                    AppLog.player("website session: could not reload after ad detection for " + videoId)
+                }
+            }
+            return
+        }
+
+        guard let rawURL = payload["url"] as? String,
               let encodedBody = payload["body"] as? String,
               let body = Data(base64Encoded: encodedBody),
               let userAgent = payload["userAgent"] as? String,
@@ -1087,9 +1117,13 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         asBytes(body).then(function (data) {
           if (data && data.length) {
             var response = responseInfo();
+            var p = player();
+            var adShowing = !!(p && p.classList &&
+              (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')));
             bridge.postMessage({
             videoId: currentVideo(), playerVideoId: playerVideoId(),
             responseVideoId: response.videoId, responseStreamId: response.streamId,
+            adShowing: adShowing,
             url: String(url), body: b64(data),
             visitorData: visitor(), userAgent: navigator.userAgent,
             clientVersion: (function () {
