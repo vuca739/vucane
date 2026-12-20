@@ -458,14 +458,6 @@ final class SABRFetcher {
         return true
     }
 
-    /// Whether the current website session has been identified as waiting for
-    /// session ads (a positive pre-status SABR backoff), scoped to this request.
-    func isWaitingForSessionAds(sessionGeneration expectedGeneration: Int) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return !stopped && sessionGeneration == expectedGeneration && adsInSession
-    }
-
     /// Records the first protection status across both media tracks.
     /// Returns true only when this is the first status and it is pending.
     func recordStreamProtectionStatus(
