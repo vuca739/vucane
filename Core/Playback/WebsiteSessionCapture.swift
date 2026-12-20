@@ -162,7 +162,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                       cookieStore === self.observedCookieStore else { return }
                 let header = Self.cookieHeader(from: cookies)
                 self.cacheLock.lock()
-                for (videoId, entry) in self.cache {
+                let entries = Array(self.cache)
+                for (videoId, entry) in entries {
                     let old = entry.value
                     let refreshed = WebsiteSessionSnapshot(
                         videoId: old.videoId,
