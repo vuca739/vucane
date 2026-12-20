@@ -69,21 +69,37 @@ extension InnertubeVideoSource {
                         case .success(let session):
                             done(.success((request.info, session.poToken.base64EncodedString(), session)))
                         case .failure(let error):
-                            done(.failure(error))
+                            // If the page-bound MWEB session cannot be rebuilt,
+                            // fall back to a freshly minted client-bound token
+                            // rather than retrying the rejected stream URL.
+                            if self.client.poTokenBinding(videoId: videoId) != nil {
+                                self.refreshRemoteAttestation(
+                                    videoId: videoId, requestInfo: request.info, completion: done
+                                )
+                            } else {
+                                done(.failure(error))
+                            }
                         }
                     }
                     return
                 }
                 if token.isEmpty {
-                    // A raw HTTP 403 has no UMP reload token. Re-fetch the
-                    // player response with the same client identity instead.
-                    self.apiClient.fetchDirectPlayback(
-                        videoId: videoId,
-                        client: self.client,
-                        poToken: self.sabrPoTokenValue,
-                        cancellationToken: nil
-                    ) { result in
-                        done(result.map { ($0, self.sabrPoTokenValue, nil) })
+                    // A raw HTTP 403 has no UMP reload token. Invalidate the
+                    // rejected PO Token and mint a fresh one before asking
+                    // Innertube for a replacement playback URL.
+                    if self.client.poTokenBinding(videoId: videoId) != nil {
+                        self.refreshRemoteAttestation(
+                            videoId: videoId, requestInfo: request.info, completion: done
+                        )
+                    } else {
+                        self.apiClient.fetchDirectPlayback(
+                            videoId: videoId,
+                            client: self.client,
+                            poToken: self.sabrPoTokenValue,
+                            cancellationToken: nil
+                        ) { result in
+                            done(result.map { ($0, self.sabrPoTokenValue, nil) })
+                        }
                     }
                 } else {
                     self.apiClient.fetchReloadedDirectPlayback(
