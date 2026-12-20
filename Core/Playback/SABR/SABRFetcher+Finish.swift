@@ -6,6 +6,7 @@ struct SABRFinishContext {
     let protectionRetryCount: Int
     let redirectCount: Int
     let reloadRetryCount: Int
+    let transientRetryCount: Int
     let websiteSessionID: UUID?
     let sessionGeneration: Int
 }
@@ -22,6 +23,7 @@ extension SABRFetcher {
                 collector.request,
                 protectionRetryCount: 0,
                 reloadRetryCount: context.reloadRetryCount,
+                transientRetryCount: context.transientRetryCount,
                 completion: completion
             )
             return
@@ -46,6 +48,9 @@ extension SABRFetcher {
                 websiteSessionID: context.websiteSessionID,
                 completion: completion
             )
+            return
+        }
+        if retryTransientSegmentIfNeeded(result, collector: collector, context: context, completion: completion) {
             return
         }
         guard applyResponseState(
@@ -75,6 +80,7 @@ extension SABRFetcher {
                     collector.request,
                     protectionRetryCount: 0,
                     reloadRetryCount: context.reloadRetryCount,
+                    transientRetryCount: context.transientRetryCount,
                     completion: completion
                 )
                 return
@@ -196,6 +202,40 @@ extension SABRFetcher {
         }
     }
 
+    /// Retry only transient transport/server failures. Segment POSTs are idempotent
+    /// for a fixed playback position; keep retries bounded to avoid retry storms.
+    private func retryTransientSegmentIfNeeded(
+        _ result: Result<HTTPResponse, Error>,
+        collector: SABRSegmentCollector,
+        context: SABRFinishContext,
+        completion: @escaping (Result<Data, Error>) -> Void
+    ) -> Bool {
+        guard !collector.isDone, context.transientRetryCount < 2 else {
+            return false
+        }
+        let retryable: Bool
+        switch result {
+        case .failure:
+            retryable = true
+        case .success(let response):
+            retryable = [408, 425, 429, 500, 502, 503, 504].contains(response.status)
+        }
+        guard retryable else { return false }
+        let delay = 0.5 * pow(2.0, Double(context.transientRetryCount))
+        AppLog.hls(
+            "sabr transient segment failure; retry \(context.transientRetryCount + 1)/2 in \(Int(delay * 1_000))ms"
+        )
+        fetchAfter(
+            collector.request,
+            delay: delay,
+            protectionRetryCount: context.protectionRetryCount,
+            reloadRetryCount: context.reloadRetryCount,
+            transientRetryCount: context.transientRetryCount + 1,
+            completion: completion
+        )
+        return true
+    }
+
     private func validate(
         _ result: Result<HTTPResponse, Error>,
         collector: SABRSegmentCollector,
@@ -235,6 +275,7 @@ extension SABRFetcher {
             protectionRetryCount: context.protectionRetryCount,
             redirectCount: context.redirectCount + 1,
             reloadRetryCount: context.reloadRetryCount,
+            transientRetryCount: context.transientRetryCount,
             completion: completion
         )
         return true
