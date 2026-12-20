@@ -79,7 +79,9 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 self.cache[videoId] = nil
                 self.cacheLock.unlock()
             } else if let cached = self.cachedSession(for: videoId) {
-                completion(.success(cached))
+                self.refreshCookieSnapshot(for: cached) { refreshed in
+                    completion(.success(refreshed))
+                }
                 return
             }
             if self.activeVideoID == videoId {
@@ -124,6 +126,53 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 self.discardWebView()
             }
             AppLog.player("website session invalidated after SABR rejection: " + videoId)
+        }
+    }
+
+    /// Refreshes the cookie snapshot from WebKit before reusing a cached
+    /// page-bound session. Morphe keeps website cookies current as the page
+    /// rotates consent and visitor state; a frozen Cookie header can become
+    /// stale while the SABR session itself is still valid.
+    private func refreshCookieSnapshot(
+        for session: WebsiteSessionSnapshot,
+        completion: @escaping (WebsiteSessionSnapshot) -> Void
+    ) {
+        guard let store = webView?.configuration.websiteDataStore.httpCookieStore else {
+            completion(session)
+            return
+        }
+        store.getAllCookies { [weak self] cookies in
+            DispatchQueue.main.async {
+                guard let self else { completion(session); return }
+                let header = cookies
+                    .filter {
+                        let domain = $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+                        return (domain == "youtube.com" || domain.hasSuffix(".youtube.com")
+                            || domain == "googlevideo.com" || domain.hasSuffix(".googlevideo.com"))
+                            && ($0.expiresDate == nil || $0.expiresDate! > Date())
+                    }
+                    .map { $0.name + "=" + $0.value }
+                    .joined(separator: "; ")
+                let refreshed = WebsiteSessionSnapshot(
+                    videoId: session.videoId,
+                    streamURL: session.streamURL,
+                    ustreamerConfig: session.ustreamerConfig,
+                    clientInfo: session.clientInfo,
+                    poToken: session.poToken,
+                    visitorData: session.visitorData,
+                    userAgent: session.userAgent,
+                    clientVersion: session.clientVersion,
+                    cookieHeader: header.isEmpty ? nil : header,
+                    origin: session.origin,
+                    referer: session.referer
+                )
+                self.cacheLock.lock()
+                if let entry = self.cache[session.videoId] {
+                    self.cache[session.videoId] = CachedSession(value: refreshed, created: entry.created)
+                }
+                self.cacheLock.unlock()
+                completion(refreshed)
+            }
         }
     }
 
