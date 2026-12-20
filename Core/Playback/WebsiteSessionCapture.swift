@@ -41,6 +41,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private static let minimumPoTokenBytes = 50
     private static let mobileAdRuleCount = 4
     private static let sessionTTL: TimeInterval = 25 * 60
+    /// One deadline covers all page attempts, as in Morphe; retries do not reset it.
+    private static let captureTimeout: TimeInterval = 12
+    private static let maximumPageAttempts = 3
+    /// Unattested hidden pages are closed after five idle minutes.
+    private static let idleUnattestedPageTTL: TimeInterval = 5 * 60
 
     private struct CachedSession {
         let value: WebsiteSessionSnapshot
@@ -81,6 +86,9 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private var playerWatchdogAttempts = 0
     private var activePageAttempt = 0
     private var capturedGeneration: Int?
+    private var activeCaptureStartedAt: Date?
+    private var pageAttested = false
+    private var idlePageCloseWorkItem: DispatchWorkItem?
 
     private override init() { super.init() }
 
@@ -182,6 +190,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             // reuse this page for a different video before the retry completes.
             self.activeVideoID = videoId
             self.activeWaiters = [completion]
+            self.idlePageCloseWorkItem?.cancel()
+            self.activeCaptureStartedAt = Date()
             self.generation += 1
             self.playerWatchdogAttempts = 0
             self.capturedGeneration = nil
@@ -242,6 +252,15 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 ? 0 : session.adRuleIndex + 1
         }
         adRuleLock.unlock()
+        DispatchQueue.main.async {
+            if status == 1 {
+                self.pageAttested = true
+                self.idlePageCloseWorkItem?.cancel()
+                self.idlePageCloseWorkItem = nil
+            } else if status == 3 {
+                self.pageAttested = false
+            }
+        }
         let label: String
         switch status {
         case 1: label = "attested"
@@ -396,6 +415,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             self.queue.removeAll()
             self.activeVideoID = nil
             self.activePageAttempt = 0
+            self.activeCaptureStartedAt = nil
             self.generation += 1
         }
     }
@@ -405,6 +425,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let videoId = queue.removeFirst()
         activeVideoID = videoId
         activeWaiters = queuedWaiters.removeValue(forKey: videoId) ?? []
+        idlePageCloseWorkItem?.cancel()
+        activeCaptureStartedAt = Date()
         activePageAttempt = 1
         generation += 1
         playerWatchdogAttempts = 0
@@ -479,8 +501,9 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         videoId: String, generation requestGeneration: Int, reason: String
     ) {
         guard activeVideoID == videoId, generation == requestGeneration else { return }
-        guard activePageAttempt < 3 else {
-            AppLog.player("website session: all page attempts failed for " + videoId + " (" + reason + ")")
+        let elapsed = Date().timeIntervalSince(activeCaptureStartedAt ?? Date())
+        guard activePageAttempt < Self.maximumPageAttempts, elapsed < Self.captureTimeout else {
+            AppLog.player("website session: page attempts exhausted for " + videoId + " (" + reason + ")")
             finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: false)
             return
         }
@@ -505,23 +528,28 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     }
 
     private func scheduleTimeout(videoId: String, generation requestGeneration: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+        let elapsed = Date().timeIntervalSince(activeCaptureStartedAt ?? Date())
+        let remaining = max(0, Self.captureTimeout - elapsed)
+        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
             guard let self, self.generation == requestGeneration,
                   self.activeVideoID == videoId else { return }
-            // Morphe retires a page that did not produce a session before its deadline.
-            // Keeping a timed-out renderer can poison the next video's BotGuard/SABR capture.
-            self.retryActiveCapture(videoId: videoId, generation: requestGeneration, reason: "12-second session timeout")
+            // A single deadline covers every page attempt. A timeout is terminal;
+            // only an early navigation/renderer failure earns another attempt.
+            AppLog.player("website session: total 12-second capture deadline reached for " + videoId)
+            self.finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: false)
         }
     }
 
     /// Recovers a page whose player did not emit a SABR request, without rebuilding WKWebView.
-    private func schedulePlayerWatchdog(videoId: String, generation requestGeneration: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+    private func schedulePlayerWatchdog(
+        videoId: String, generation requestGeneration: Int, delay: TimeInterval = 3
+    ) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.generation == requestGeneration,
                   self.activeVideoID == videoId,
                   self.capturedGeneration != requestGeneration,
                   let view = self.webView else { return }
-            guard self.playerWatchdogAttempts < 2 else { return }
+            guard self.playerWatchdogAttempts < 5 else { return }
             let script = """
             (function () {
               var id = '\(videoId)';
@@ -570,7 +598,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                         if nextError == nil, (nextResult as? String) == "advanced" {
                             self.playerWatchdogAttempts = 0
                             AppLog.player("website session: advanced MWEB ad rule for " + videoId)
-                            self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration)
+                            self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration), delay: 1
                         } else {
                             AppLog.player("website session: MWEB ad rules exhausted for " + videoId)
                             self.finish(
@@ -585,7 +613,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 if error == nil, (result as? String) == "active" {
                     // The page is already playing/buffering; do not interrupt it
                     // or spend a recovery attempt just because capture is late.
-                    self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration)
+                    self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration), delay: 1
                     return
                 }
                 self.playerWatchdogAttempts += 1
@@ -593,7 +621,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 AppLog.player("website session: player watchdog attempt "
                     + String(attempt) + " for " + videoId
                     + (error == nil ? " -> " + String(describing: result ?? "nil") : " failed"))
-                self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration)
+                self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration), delay: 1
             }
         }
     }
@@ -631,7 +659,24 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         }
     }
 
+    /// Morphe keeps an attested page for reuse, but retires an unattested page once idle.
+    private func scheduleIdlePageCloseIfNeeded() {
+        idlePageCloseWorkItem?.cancel()
+        guard !pageAttested, retainedPageVideoID != nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.activeVideoID == nil,
+                  !self.pageAttested, self.retainedPageVideoID != nil else { return }
+            AppLog.player("website session: closing unattested MWEB page after five idle minutes")
+            self.discardWebView()
+        }
+        idlePageCloseWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.idleUnattestedPageTTL, execute: work)
+    }
+
     private func discardWebView() {
+        idlePageCloseWorkItem?.cancel()
+        idlePageCloseWorkItem = nil
+        pageAttested = false
         retainedPageVideoID = nil
         if let store = observedCookieStore {
             store.remove(self)
@@ -720,6 +765,20 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             """)
     }
 
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === self.webView else { return }
+        if let videoId = activeVideoID {
+            retryActiveCapture(
+                videoId: videoId,
+                generation: generation,
+                reason: "WebKit content process terminated"
+            )
+        } else {
+            AppLog.player("website session: closing idle page after WebKit content process termination")
+            discardWebView()
+        }
+    }
+
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         failNavigation(error)
     }
@@ -744,8 +803,10 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         activeWaiters.removeAll()
         activeVideoID = nil
         activePageAttempt = 0
+        activeCaptureStartedAt = nil
         if keepPage {
             retainedPageVideoID = completedVideoID
+            scheduleIdlePageCloseIfNeeded()
         } else {
             discardWebView()
         }
