@@ -240,6 +240,9 @@ final class FallbackChainSource: VideoSource {
         }
 
         didRetryBotCheck = true
+        InnertubeSession.advanceIdentityGeneration(
+            reason: "bot-checked Visitor ID replaced before retry"
+        )
         let retryStep = steps[retryIndex]
         let retrySource = source(for: retryStep)
         retrySource.releaseResources()
@@ -310,10 +313,14 @@ final class FallbackChainSource: VideoSource {
         }
         switch innertubeSource.client.authorization {
         case .anonymous:
-            VisitorIdentityProvider.shared.resolveBotCheckAfterAnonymousPlayback(
+            if VisitorIdentityProvider.shared.resolveBotCheckAfterAnonymousPlayback(
                 playbackID: playbackID,
                 successfulClientIdentityKey: innertubeSource.client.visitorIdentityKey
-            )
+            ) {
+                InnertubeSession.advanceIdentityGeneration(
+                    reason: "anonymous fallback confirmed bot-checked Visitor ID"
+                )
+            }
         case .bearer:
             VisitorIdentityProvider.shared.clearPendingBotCheck(playbackID: playbackID)
         }
