@@ -7,6 +7,8 @@ struct WebsiteSessionSnapshot {
     /// is insufficient because YouTube can retire and recapture the same video.
     let sessionID: UUID
     let videoId: String
+    /// MWEB ad-rule index used by the page that made this session (4 means no rule).
+    let adRuleIndex: Int
     let streamURL: URL
     let ustreamerConfig: Data
     let clientInfo: Data
@@ -37,6 +39,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private static let handlerName = "opalineWebsiteSession"
     private static let origin = "https://m.youtube.com"
     private static let minimumPoTokenBytes = 50
+    private static let mobileAdRuleCount = 4
     private static let sessionTTL: TimeInterval = 25 * 60
 
     private struct CachedSession {
@@ -46,6 +49,15 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     private let cacheLock = NSLock()
     private var cache: [String: CachedSession] = [:]
+    /// Morphe remembers the last MWEB ad rule accepted by the stream server.
+    private let adRuleLock = NSLock()
+    private var preferredAdRuleIndex = 0
+
+    private func currentAdRuleIndex() -> Int {
+        adRuleLock.lock()
+        defer { adRuleLock.unlock() }
+        return preferredAdRuleIndex
+    }
     /// Timestamped UMP protection state, scoped to the captured video session.
     private struct StreamProtectionState {
         let sessionID: UUID
@@ -210,7 +222,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         guard (1...3).contains(status) else { return }
         cacheLock.lock()
         // Ignore delayed UMP responses from an older capture of the same video.
-        guard cache[videoId]?.value.sessionID == sessionID else {
+        guard let session = cache[videoId]?.value, session.sessionID == sessionID else {
             cacheLock.unlock()
             return
         }
@@ -219,6 +231,16 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let cutoff = Date().addingTimeInterval(-Self.sessionTTL)
         streamProtectionStates = streamProtectionStates.filter { $0.value.updatedAt >= cutoff }
         cacheLock.unlock()
+        // A confirmed stream makes its ad rule the first choice next time.
+        // A rejected rule advances the preference just as Morphe does.
+        adRuleLock.lock()
+        if status == 1, session.adRuleIndex < Self.mobileAdRuleCount {
+            preferredAdRuleIndex = session.adRuleIndex
+        } else if status == 3, session.adRuleIndex == preferredAdRuleIndex {
+            preferredAdRuleIndex = session.adRuleIndex >= Self.mobileAdRuleCount
+                ? 0 : session.adRuleIndex + 1
+        }
+        adRuleLock.unlock()
         let label: String
         switch status {
         case 1: label = "attested"
@@ -273,6 +295,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                     let refreshed = WebsiteSessionSnapshot(
                         sessionID: old.sessionID,
                         videoId: old.videoId,
+                        adRuleIndex: old.adRuleIndex,
                         streamURL: old.streamURL,
                         ustreamerConfig: old.ustreamerConfig,
                         clientInfo: old.clientInfo,
@@ -323,6 +346,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 let refreshed = WebsiteSessionSnapshot(
                     sessionID: session.sessionID,
                     videoId: session.videoId,
+                    adRuleIndex: session.adRuleIndex,
                     streamURL: session.streamURL,
                     ustreamerConfig: session.ustreamerConfig,
                     clientInfo: session.clientInfo,
@@ -393,6 +417,9 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
         let controller = WKUserContentController()
         controller.add(self, name: Self.handlerName)
+        let initialAdRuleScript = "window.__opalineAdRuleIndex = \(self.currentAdRuleIndex());"
+        controller.addUserScript(WKUserScript(source: initialAdRuleScript,
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.addUserScript(WKUserScript(source: Self.captureScript,
             injectionTime: .atDocumentStart, forMainFrameOnly: false))
         let configuration = WKWebViewConfiguration()
@@ -549,7 +576,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         (function () {
           var id = '\(videoId)';
           // Ad-rule and BotGuard retry state belong to one video, not to the page lifetime.
-          window.__opalineAdRuleIndex = 0;
+          window.__opalineAdRuleIndex = \(self.currentAdRuleIndex());
           window.__opalineBotGuardRestarted = false;
           window.__opalineSessionCaptured = false;
           var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
@@ -610,6 +637,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let fields = Protobuf.parse(body)
         let playerVideoId = payload["playerVideoId"] as? String ?? ""
         let responseVideoId = payload["responseVideoId"] as? String ?? ""
+        let adRuleIndex = payload["adRuleIndex"] as? Int ?? 0
         let responseStreamId = payload["responseStreamId"] as? String ?? ""
         let requestStreamId = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first(where: { $0.name == "id" })?.value ?? ""
@@ -635,7 +663,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             guard let self, self.generation == captureGeneration,
                   self.activeVideoID == videoId else { return }
             let cookieHeader = Self.cookieHeader(from: cookies)
-            let session = WebsiteSessionSnapshot(sessionID: UUID(), videoId: videoId, streamURL: streamURL,
+            let session = WebsiteSessionSnapshot(sessionID: UUID(), videoId: videoId,
+                adRuleIndex: min(max(adRuleIndex, 0), Self.mobileAdRuleCount), streamURL: streamURL,
                 ustreamerConfig: config, clientInfo: clientInfo, poToken: poToken,
                 visitorData: visitor.isEmpty ? nil : visitor, userAgent: userAgent,
                 clientVersion: clientVersion, cookieHeader: cookieHeader?.isEmpty == false ? cookieHeader : nil,
@@ -858,7 +887,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             clientVersion: (function () {
               try { return ytcfg.get('INNERTUBE_CONTEXT').client.clientVersion || ''; }
               catch (_) { return ''; }
-            })()
+            })(),
+            adRuleIndex: window.__opalineAdRuleIndex || 0
             });
           }
         }).catch(function () {});
