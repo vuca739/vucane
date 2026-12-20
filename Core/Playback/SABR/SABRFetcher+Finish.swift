@@ -113,7 +113,6 @@ extension SABRFetcher {
                 retryCount: context.protectionRetryCount,
                 reloadRetryCount: context.reloadRetryCount,
                 websiteSessionID: context.websiteSessionID,
-                sessionGeneration: context.sessionGeneration,
                 completion: completion
             )
             return
@@ -241,22 +240,28 @@ extension SABRFetcher {
         )
     }
 
+    private func adsSessionRetryIsNeeded(_ collector: SABRSegmentCollector) -> Bool {
+        collector.streamProtectionStatus == nil && (collector.policy?.backoffMs ?? 0) > 0
+    }
+
     private func retryOrFailMissingMedia(
         _ collector: SABRSegmentCollector,
         retryCount: Int,
         reloadRetryCount: Int,
         websiteSessionID: UUID?,
-        sessionGeneration: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         AppLog.hls("sabr \(collector.noMediaLine)")
-        if isWaitingForSessionAds(sessionGeneration: sessionGeneration) {
-            AppLog.hls("sabr website session is waiting for ads; advancing to the next MWEB ad rule")
-            reloadAndRetry(
-                SABRFetcher.adRuleRetryToken,
-                request: collector.request,
-                retryCount: reloadRetryCount,
-                websiteSessionID: websiteSessionID,
+        // A positive pre-status backoff means the server is still processing
+        // the website session (for example, waiting for session ads). Keep the
+        // same page-bound session and let fetch() honor backoffUntil before
+        // asking for this segment again. Do not consume another ad rule here.
+        if adsSessionRetryIsNeeded(collector), retryCount < 3 {
+            AppLog.hls("sabr website session has a pre-status backoff; retrying same segment after server backoff")
+            fetch(
+                collector.request,
+                protectionRetryCount: retryCount + 1,
+                reloadRetryCount: reloadRetryCount,
                 completion: completion
             )
             return
