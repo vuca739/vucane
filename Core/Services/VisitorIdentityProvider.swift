@@ -14,6 +14,7 @@ final class VisitorIdentityProvider {
 
     static let storageKey = "Opaline.innertube.visitorIdentityCache"
     static let cacheLifetime: TimeInterval = 30 * 24 * 60 * 60
+    static let minimumVisitorAgeAfterBotCheck: TimeInterval = 60
     static let failureCooldown: TimeInterval = 60
     static let shared = VisitorIdentityProvider()
 
