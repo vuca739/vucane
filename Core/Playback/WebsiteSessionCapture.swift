@@ -379,8 +379,6 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                   self.capturedGeneration != requestGeneration,
                   let view = self.webView else { return }
             guard self.playerWatchdogAttempts < 2 else { return }
-            self.playerWatchdogAttempts += 1
-            let attempt = self.playerWatchdogAttempts
             let script = """
             (function () {
               var id = '\(videoId)';
@@ -388,10 +386,13 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
               if (!p || !p.loadVideoById) return 'no-player';
               try {
                 var d = p.getVideoData && p.getVideoData();
-                if (!d || d.video_id !== id) p.loadVideoById(id);
+                var matches = !!(d && d.video_id === id);
+                var state = p.getPlayerState ? p.getPlayerState() : -1;
+                if (matches && (state === 1 || state === 3)) return 'active';
+                if (!matches || state === -1 || state === 0) p.loadVideoById(id);
                 if (p.mute) p.mute();
                 if (p.playVideo) p.playVideo();
-                return 'restarted';
+                return 'recovered:' + state;
               } catch (_) { return 'error'; }
             })();
             """
@@ -399,6 +400,14 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
                 guard let self, self.generation == requestGeneration,
                       self.activeVideoID == videoId,
                       self.capturedGeneration != requestGeneration else { return }
+                if error == nil, (result as? String) == "active" {
+                    // The page is already playing/buffering; do not interrupt it
+                    // or spend a recovery attempt just because capture is late.
+                    self.schedulePlayerWatchdog(videoId: videoId, generation: requestGeneration)
+                    return
+                }
+                self.playerWatchdogAttempts += 1
+                let attempt = self.playerWatchdogAttempts
                 AppLog.player("website session: player watchdog attempt "
                     + String(attempt) + " for " + videoId
                     + (error == nil ? " -> " + String(describing: result ?? "nil") : " failed"))
