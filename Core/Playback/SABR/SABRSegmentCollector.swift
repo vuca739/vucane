@@ -166,13 +166,26 @@ final class SABRSegmentCollector {
         }
     }
 
-    /// ReloadPlayerResponse(1) -> ReloadPlaybackContext(1)
-    /// -> ReloadPlaybackParams(1) -> token.
+    /// ReloadPlayerResponse(1) -> ReloadPlaybackParams(1) -> token.
+    /// Some older responses wrap the params in an extra context message, so
+    /// accept that legacy shape as a fallback without treating arbitrary
+    /// protobuf bytes as a token.
     private func noteReloadPlayerResponse(_ payload: Data) {
-        guard let context = Protobuf.parse(payload).data(1),
-              let params = Protobuf.parse(context).data(1),
-              let token = Protobuf.parse(params).string(1),
-              !token.isEmpty, token.utf8.count <= 4_096 else {
+        let response = Protobuf.parse(payload)
+        let token: String? = response.data(1).flatMap { paramsOrContext in
+            let firstMessage = Protobuf.parse(paramsOrContext)
+            if let directToken = firstMessage.string(1),
+               Self.isValidReloadPlaybackToken(directToken) {
+                return directToken
+            }
+            guard let nestedParams = firstMessage.data(1) else {
+                return nil
+            }
+            return Protobuf.parse(nestedParams).string(1)
+        }
+
+        guard let token,
+              Self.isValidReloadPlaybackToken(token) else {
             failure = SABRError.server("malformed SABR reload-player-response")
             isDone = true
             return
@@ -180,6 +193,13 @@ final class SABRSegmentCollector {
         reloadPlaybackToken = token
         isDone = true
         AppLog.hls("sabr requested player response reload")
+    }
+
+    private static func isValidReloadPlaybackToken(_ token: String) -> Bool {
+        !token.isEmpty
+            && token.utf8.count <= 4_096
+            && token.rangeOfCharacter(from: .controlCharacters) == nil
+            && token.rangeOfCharacter(from: .whitespacesAndNewlines) == nil
     }
 
     private func handleSABRError(_ payload: Data) {
