@@ -60,6 +60,9 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     private var activeWaiters: [(Result<WebsiteSessionSnapshot, Error>) -> Void] = []
     private var webView: WKWebView?
     private weak var observedCookieStore: WKHTTPCookieStore?
+    /// Orders asynchronous cookie-store reads so an older callback cannot
+    /// replace a newer cookie snapshot after WebKit rotates credentials twice.
+    private var cookieSnapshotGeneration = 0
     private var generation = 0
     private var playerWatchdogAttempts = 0
     private var capturedGeneration: Int?
@@ -207,12 +210,22 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     /// Refresh cached snapshots without recreating the hidden page or its player.
     func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
         guard cookieStore === observedCookieStore else { return }
+        cacheLock.lock()
+        cookieSnapshotGeneration += 1
+        let refreshGeneration = cookieSnapshotGeneration
+        cacheLock.unlock()
         cookieStore.getAllCookies { [weak self, weak cookieStore] cookies in
             DispatchQueue.main.async {
                 guard let self, let cookieStore,
                       cookieStore === self.observedCookieStore else { return }
                 let header = Self.cookieHeader(from: cookies)
                 self.cacheLock.lock()
+                // A later WebKit notification may already have read a newer
+                // cookie set. Never let this delayed callback roll it back.
+                guard self.cookieSnapshotGeneration == refreshGeneration else {
+                    self.cacheLock.unlock()
+                    return
+                }
                 let entries = Array(self.cache)
                 for (videoId, entry) in entries {
                     let old = entry.value
@@ -305,6 +318,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             self.cacheLock.lock()
             self.cache.removeAll()
             self.streamProtectionStates.removeAll()
+            // Invalidate cookie reads already in flight before clearing the page.
+            self.cookieSnapshotGeneration += 1
             self.cacheLock.unlock()
             self.discardWebView()
             let error = CaptureError.reset
