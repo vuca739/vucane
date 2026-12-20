@@ -408,7 +408,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     }
 
     private func scheduleTimeout(videoId: String, generation requestGeneration: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
             guard let self, self.generation == requestGeneration,
                   self.activeVideoID == videoId else { return }
             self.finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: false)
@@ -417,7 +417,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     /// Recovers a page whose player did not emit a SABR request, without rebuilding WKWebView.
     private func schedulePlayerWatchdog(videoId: String, generation requestGeneration: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.generation == requestGeneration,
                   self.activeVideoID == videoId,
                   self.capturedGeneration != requestGeneration,
