@@ -47,6 +47,27 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     /// Unattested hidden pages are closed after five idle minutes.
     private static let idleUnattestedPageTTL: TimeInterval = 5 * 60
 
+    /// Native WebKit filtering for the hidden MWEB attestation page.
+    /// Deliberately limited to images and fonts: blocking scripts, stylesheets,
+    /// XHR/fetch or media can break BotGuard and the page-bound SABR handshake.
+    private static let mwebResourceRules = """
+    [
+      {
+        "trigger": {
+          "url-filter": ".*",
+          "if-domain": [
+            "youtube.com", "www.youtube.com", "m.youtube.com",
+            "i.ytimg.com", "yt3.ggpht.com", "yt3.googleusercontent.com",
+            "fonts.googleapis.com", "fonts.gstatic.com",
+            "doubleclick.net", "googlesyndication.com", "googleadservices.com"
+          ],
+          "resource-type": ["image", "font"]
+        },
+        "action": { "type": "block" }
+      }
+    ]
+    """
+
     private struct CachedSession {
         let value: WebsiteSessionSnapshot
         let created: Date
@@ -610,12 +631,42 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let cookieStore = configuration.websiteDataStore.httpCookieStore
         observedCookieStore = cookieStore
         cookieStore.add(self)
+        // Install a WebKit-native resource filter before the first navigation.
+        // Only decorative image/font requests are blocked; scripts, stylesheets,
+        // XHR/fetch, BotGuard, player APIs and googlevideo media remain untouched.
+        let loadGroup = DispatchGroup()
+        loadGroup.enter()
         if let consent = HTTPCookie(properties: [
             .domain: ".youtube.com", .path: "/", .name: "SOCS", .value: "CAE",
             .secure: "TRUE", .expires: Date(timeIntervalSinceNow: 60 * 60 * 24 * 365)
         ]) {
-            cookieStore.setCookie(consent) { view.load(request) }
+            cookieStore.setCookie(consent) { loadGroup.leave() }
         } else {
+            loadGroup.leave()
+        }
+        loadGroup.enter()
+        let ruleJSON = Self.mwebResourceRules
+        WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "opaline-mweb-resource-filter-v1",
+            encodedContentRuleList: ruleJSON
+        ) { ruleList, error in
+            DispatchQueue.main.async {
+                if let ruleList {
+                    controller.add(ruleList)
+                    AppLog.player("website session: installed native MWEB resource filter")
+                } else {
+                    // Filtering is an optimization, never a prerequisite for playback.
+                    AppLog.player("website session: native resource filter unavailable; continuing unfiltered"
+                        + (error.map { " (" + $0.localizedDescription + ")" } ?? ""))
+                }
+                loadGroup.leave()
+            }
+        }
+        loadGroup.notify(queue: .main) { [weak self, weak view] in
+            guard let self, let view,
+                  self.webView === view,
+                  self.generation == requestGeneration,
+                  self.activeVideoID == videoId else { return }
             view.load(request)
         }
         scheduleTimeout(videoId: videoId, generation: requestGeneration)
