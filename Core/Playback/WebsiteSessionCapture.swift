@@ -113,6 +113,20 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         }
     }
 
+    /// Retires a website session that the SABR server explicitly rejected.
+    /// The next playback must mint a fresh page-bound session, not reuse this one.
+    func invalidate(videoId: String) {
+        DispatchQueue.main.async {
+            self.cacheLock.lock()
+            self.cache[videoId] = nil
+            self.cacheLock.unlock()
+            if self.activeVideoID == nil {
+                self.discardWebView()
+            }
+            AppLog.player("website session invalidated after SABR rejection: " + videoId)
+        }
+    }
+
     func reset() {
         DispatchQueue.main.async {
             self.cacheLock.lock()

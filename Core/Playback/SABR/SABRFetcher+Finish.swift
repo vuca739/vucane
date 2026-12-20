@@ -66,6 +66,7 @@ extension SABRFetcher {
             return
         }
         if let failure = collector.failure {
+            sessionFailureHandler?()
             completion(.failure(failure))
             return
         }

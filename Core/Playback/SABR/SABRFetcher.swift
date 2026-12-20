@@ -47,6 +47,8 @@ final class SABRFetcher {
     var ustreamerConfig: Data
     var reloadHandler: ((String, @escaping (Result<(URL, Data, SABRIdentity), Error>) -> Void) -> Void)?
     var expectedVideoId: String?
+    /// Called when the server explicitly rejects a captured session's media.
+    var sessionFailureHandler: (() -> Void)?
     private var identity: SABRIdentity
     static let attestationRefreshToken = "__opaline_refresh_attestation__"
     static let adRuleRetryToken = "__opaline_retry_ad_rule__"

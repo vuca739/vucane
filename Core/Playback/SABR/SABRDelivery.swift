@@ -254,6 +254,9 @@ final class SABRDelivery: StreamDelivery {
             }
         }
         fetcher.expectedVideoId = videoId
+        if websiteSession != nil, let videoId {
+            fetcher.sessionFailureHandler = { WebsiteSessionCapture.shared.invalidate(videoId: videoId) }
+        }
         self.fetcher = fetcher
         fetchInits(with: fetcher, for: request) { [weak self] result in
             switch result {
