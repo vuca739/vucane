@@ -28,7 +28,7 @@ final class VisitorIdentityProvider {
     var cache: [String: CacheEntry]
     var inFlight: [String: InFlightRequest] = [:]
     var retryAfter: [String: Date] = [:]
-    var pendingBotChecks: [String: PendingBotCheck] = [:]
+    var pendingBotChecks: [UUID: PendingBotCheck] = [:]
 
     private init() {
         cache = Self.loadCache()
@@ -101,7 +101,7 @@ final class VisitorIdentityProvider {
     /// chain. The chain resolves it after another anonymous client succeeds,
     /// or retries the original identity once after all configured sources fail.
     func noteBotCheckedVisitorData(
-        videoId: String,
+        playbackID: UUID,
         client: PlaybackClient,
         visitorData: String?
     ) {
@@ -111,18 +111,18 @@ final class VisitorIdentityProvider {
             visitorData: visitorData
         )
         lock.lock()
-        if pendingBotChecks[videoId] == nil {
-            pendingBotChecks[videoId] = pending
+        if pendingBotChecks[playbackID] == nil {
+            pendingBotChecks[playbackID] = pending
         }
         lock.unlock()
     }
 
     func resolveBotCheckAfterAnonymousPlayback(
-        videoId: String,
+        playbackID: UUID,
         successfulClientIdentityKey: String
     ) {
         lock.lock()
-        let pending = pendingBotChecks.removeValue(forKey: videoId)
+        let pending = pendingBotChecks.removeValue(forKey: playbackID)
         lock.unlock()
         guard let pending,
               pending.clientIdentityKey != successfulClientIdentityKey else {
@@ -136,7 +136,7 @@ final class VisitorIdentityProvider {
 
     /// Returns the rejected client's identity key only when its cached ID is
     /// old enough to rotate. The pending check is consumed either way.
-    func consumeRetryableBotCheck(videoId: String) -> String? {
+    func consumeRetryableBotCheck(playbackID: UUID) -> String? {
         lock.lock()
         let pending = pendingBotChecks.removeValue(forKey: videoId)
         lock.unlock()
@@ -152,9 +152,9 @@ final class VisitorIdentityProvider {
         return pending.clientIdentityKey
     }
 
-    func clearPendingBotCheck(videoId: String) {
+    func clearPendingBotCheck(playbackID: UUID) {
         lock.lock()
-        pendingBotChecks.removeValue(forKey: videoId)
+        pendingBotChecks.removeValue(forKey: playbackID)
         lock.unlock()
     }
 
