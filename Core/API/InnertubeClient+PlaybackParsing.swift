@@ -27,9 +27,8 @@ extension InnertubeClient {
             // per-client cache entries so its age-aware replacement policy can
             // decide whether the request identity was actually stale.
             if isBotCheck(json) {
-                InnertubeSession.invalidateVisitorIdentity(
-                    reason: "player LOGIN_REQUIRED",
-                    discardClientCaches: false
+                InnertubeSession.advanceIdentityGeneration(
+                    reason: "player LOGIN_REQUIRED"
                 )
                 onBotCheck()
             }
