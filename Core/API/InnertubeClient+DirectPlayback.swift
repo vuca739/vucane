@@ -80,6 +80,7 @@ extension InnertubeClient {
                 videoId: request.videoId,
                 client: request.client,
                 onVisitorData: { responseVisitorData in
+                    guard request.cancellationToken?.isCancelled != true else { return }
                     VisitorIdentityProvider.shared.updateVisitorData(
                         responseVisitorData,
                         for: request.client,
@@ -87,6 +88,7 @@ extension InnertubeClient {
                     )
                 },
                 onBotCheck: {
+                    guard request.cancellationToken?.isCancelled != true else { return }
                     hitBotCheck = true
                 }
             )
@@ -112,6 +114,7 @@ extension InnertubeClient {
         // fallback chain knows whether another anonymous client can play it.
         // Immediate eviction would rotate fresh IDs on age-restricted videos.
         if hitBotCheck, request.token.isEmpty,
+           request.cancellationToken?.isCancelled != true,
            let playbackID = request.cancellationToken?.identifier {
             VisitorIdentityProvider.shared.noteBotCheckedVisitorData(
                 playbackID: playbackID,
