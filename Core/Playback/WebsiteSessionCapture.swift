@@ -148,7 +148,10 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     func fetchNextAdRule(videoId: String,
                          completion: @escaping (Result<WebsiteSessionSnapshot, Error>) -> Void) {
         DispatchQueue.main.async {
-            guard let view = self.webView else {
+            // An ad-rule retry must run in the page that is currently capturing
+            // this exact video. A stale callback must never advance the rules
+            // of a different video after the shared page has been reused.
+            guard self.activeVideoID == videoId, let view = self.webView else {
                 completion(.failure(CaptureError.noPageForAdRuleRetry))
                 return
             }
