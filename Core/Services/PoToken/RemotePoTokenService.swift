@@ -133,7 +133,12 @@ final class RemotePoTokenService: PoTokenProvider {
 
     private func parseToken(_ data: Data) -> String? {
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return (json?["poToken"] ?? json?["po_token"]) as? String
+        guard let token = (json?["poToken"] ?? json?["po_token"]) as? String,
+              let decoded = SABRDelivery.decodeConfig(token),
+              decoded.count >= 50 else {
+            return nil
+        }
+        return token
     }
 
     func invalidateToken(identifier: String, client: String) {
