@@ -26,7 +26,7 @@ extension VisitorIdentityProvider {
     func visitorIdentityURL(for client: PlaybackClient) -> URL? {
         // TVHTML5 does not support /visitor_id; Morphe uses /guide instead.
         let endpoint = client.name == "TVHTML5" ? "guide" : "visitor_id"
-        let urlString = "\\(AppURLs.YouTube.innertube)/\\(endpoint)"
+        let urlString = "\(AppURLs.YouTube.innertube)/\(endpoint)"
             + "?prettyPrint=false&fields=responseContext.visitorData"
         return URL(string: urlString)
     }
@@ -65,7 +65,7 @@ extension VisitorIdentityProvider {
             HTTPHeader.xYoutubeClientVersion: client.version
         ]
         if let authorization, !authorization.isEmpty {
-            headers[HTTPHeader.authorization] = "Bearer \\(authorization)"
+            headers[HTTPHeader.authorization] = "Bearer \(authorization)"
         }
         return headers
     }
@@ -76,13 +76,13 @@ extension VisitorIdentityProvider {
         switch result {
         case .failure(let error):
             AppLog.innertube(
-                "visitor identity request failed: \\(error.localizedDescription)"
+                "visitor identity request failed: \(error.localizedDescription)"
             )
             return nil
         case .success(let response):
             guard response.status == 200 else {
                 AppLog.innertube(
-                    "visitor identity endpoint HTTP \\(response.status)"
+                    "visitor identity endpoint HTTP \(response.status)"
                 )
                 return nil
             }
