@@ -257,7 +257,7 @@ final class SABRFetcher {
         _ request: SABRSegmentRequest,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        fetch(request, protectionRetryCount: 0, redirectCount: 0, reloadRetryCount: 0, completion: completion)
+        fetch(request, protectionRetryCount: 0, redirectCount: 0, reloadRetryCount: 0, transientRetryCount: 0, completion: completion)
     }
 
     func fetch(
@@ -265,6 +265,7 @@ final class SABRFetcher {
         protectionRetryCount: Int,
         redirectCount: Int = 0,
         reloadRetryCount: Int = 0,
+        transientRetryCount: Int = 0,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         lock.lock()
@@ -286,6 +287,7 @@ final class SABRFetcher {
                     protectionRetryCount: protectionRetryCount,
                     redirectCount: redirectCount,
                     reloadRetryCount: reloadRetryCount,
+                    transientRetryCount: transientRetryCount,
                     completion: completion
                 )
             }
@@ -306,6 +308,7 @@ final class SABRFetcher {
             protectionRetryCount: protectionRetryCount,
             redirectCount: redirectCount,
             reloadRetryCount: reloadRetryCount,
+            transientRetryCount: transientRetryCount,
             completion: completion
         )
     }
@@ -315,6 +318,7 @@ final class SABRFetcher {
         protectionRetryCount: Int,
         redirectCount: Int,
         reloadRetryCount: Int,
+        transientRetryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         let collector = SABRSegmentCollector(request: request, expectedVideoId: expectedVideoId)
@@ -349,6 +353,7 @@ final class SABRFetcher {
                     protectionRetryCount: protectionRetryCount,
                     redirectCount: redirectCount,
                     reloadRetryCount: reloadRetryCount,
+                    transientRetryCount: transientRetryCount,
                     websiteSessionID: requestState.websiteSessionID,
                     sessionGeneration: requestState.sessionGeneration
                 ),
@@ -365,6 +370,7 @@ final class SABRFetcher {
         delay: TimeInterval,
         protectionRetryCount: Int,
         reloadRetryCount: Int,
+        transientRetryCount: Int = 0,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         guard delay > 0 else {
@@ -376,7 +382,8 @@ final class SABRFetcher {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.takeDelayedFetch(id) else { return }
             self.fetch(request, protectionRetryCount: protectionRetryCount,
-                       reloadRetryCount: reloadRetryCount, completion: completion)
+                       reloadRetryCount: reloadRetryCount,
+                       transientRetryCount: transientRetryCount, completion: completion)
         }
         lock.lock()
         guard !stopped else {
