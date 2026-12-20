@@ -195,16 +195,18 @@ final class FallbackChainSource: VideoSource {
             return
         }
 
-        guard let retryIndex = steps.firstIndex(where: { step in
+        guard let retryIndex = steps.indices.first(where: { index in
+            let step = steps[index]
             guard let candidate = built[step.id] as? InnertubeVideoSource else {
                 return false
             }
             return candidate.client.visitorIdentityKey == identityKey
-        }), let retryStep = steps[safe: retryIndex] else {
+        }) else {
             AppLog.player("chain: bot-checked client has no reusable iOS playback source")
             completion(.failure(Self.exhaustedError))
             return
         }
+        let retryStep = steps[retryIndex]
 
         retriedBotCheckVideos.insert(videoId)
         let retrySource = source(for: retryStep)
