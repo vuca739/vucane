@@ -246,9 +246,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let queryItems = (components?.queryItems ?? []).filter { $0.name != "rn" }
         components?.queryItems = queryItems
         guard let streamURL = components?.url,
-              let clientVersion = payload["clientVersion"] as? String else { return }
+              let clientVersion = payload["clientVersion"] as? String,
+              !clientVersion.isEmpty else { return }
 
         webView?.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
+            DispatchQueue.main.async {
             guard let self, self.activeVideoID == videoId else { return }
             let cookieHeader = cookies
                 .filter {
@@ -267,6 +269,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
             self.cacheLock.unlock()
             AppLog.player("website session captured: " + videoId + ", token " + String(poToken.count) + "B, clientInfo " + String(clientInfo.count) + "B")
             self.finish(.success(session), generation: self.generation)
+            }
         }
     }
 
