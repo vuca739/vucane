@@ -92,6 +92,25 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         }
     }
 
+    /// Advances the MWEB player to Morphe's next ad rule, then captures a fresh session.
+    func fetchNextAdRule(videoId: String,
+                         completion: @escaping (Result<WebsiteSessionSnapshot, Error>) -> Void) {
+        DispatchQueue.main.async {
+            guard let view = self.webView else {
+                completion(.failure(CaptureError.noPageForAdRuleRetry))
+                return
+            }
+            view.evaluateJavaScript("window.__opalineAdvanceAdRule && window.__opalineAdvanceAdRule()") {
+                result, error in
+                guard error == nil, (result as? Bool) == true else {
+                    completion(.failure(CaptureError.noMoreAdRules))
+                    return
+                }
+                self.fetch(videoId: videoId, forceRefresh: true, completion: completion)
+            }
+        }
+    }
+
     func reset() {
         DispatchQueue.main.async {
             self.cacheLock.lock()
@@ -328,13 +347,15 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     }
 
     private enum CaptureError: LocalizedError {
-        case invalidVideoID, invalidWatchURL, timedOut, reset
+        case invalidVideoID, invalidWatchURL, timedOut, reset, noPageForAdRuleRetry, noMoreAdRules
         var errorDescription: String? {
             switch self {
             case .invalidVideoID: "Invalid YouTube video id"
             case .invalidWatchURL: "Could not build the YouTube watch URL"
             case .timedOut: "YouTube website did not provide a usable SABR session in time"
             case .reset: "Website session capture was reset"
+            case .noPageForAdRuleRetry: "Website session page is unavailable for ad-rule retry"
+            case .noMoreAdRules: "No more MWEB ad rules remain to try"
             }
         }
     }
@@ -397,17 +418,31 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         try { return ytcfg.get('INNERTUBE_CONTEXT').client.visitorData || ''; }
         catch (_) { return ''; }
       }
-      // Use the first MWEB ad rule tried by Morphe: ask for a normal video
-      // playback context instead of creating a video-ad session.
+      // Match Morphe's MWEB ad-rule order: pyv, two no-ad params, lact, then none.
+      var opalineAdRules = ['pyv', 'params:eAFgAQ', 'params:YAF4AaIGAS4', 'lact', ''];
+      if (typeof window.__opalineAdRuleIndex !== 'number') window.__opalineAdRuleIndex = 0;
+      window.__opalineAdvanceAdRule = function () {
+        if (window.__opalineAdRuleIndex >= opalineAdRules.length - 1) return false;
+        window.__opalineAdRuleIndex++;
+        return true;
+      };
       var stringifyOriginal = JSON.stringify;
       JSON.stringify = function (value) {
         try {
-          if (value && value.videoId && value.context && value.playbackContext &&
-              value.playbackContext.contentPlaybackContext) {
+          var pc = value && value.context && value.videoId && value.playbackContext;
+          if (pc && pc.contentPlaybackContext) {
+            var rule = opalineAdRules[window.__opalineAdRuleIndex] || '';
             var copy = Object.assign({}, value);
-            copy.playbackContext = Object.assign({}, value.playbackContext);
-            if (!copy.playbackContext.adPlaybackContext) {
-              copy.playbackContext.adPlaybackContext = { pyv: true };
+            if (rule === 'pyv' && !pc.adPlaybackContext) {
+              copy.playbackContext = Object.assign({}, pc, { adPlaybackContext: { pyv: true } });
+            } else if (rule.indexOf('params:') === 0 && !value.params) {
+              copy.params = rule.substring(7);
+            } else if (rule === 'lact') {
+              copy.playbackContext = Object.assign({}, pc, {
+                contentPlaybackContext: Object.assign({}, pc.contentPlaybackContext, {
+                  lactMilliseconds: String(Date.now())
+                })
+              });
             }
             var args = Array.prototype.slice.call(arguments);
             args[0] = copy;

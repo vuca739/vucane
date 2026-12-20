@@ -117,7 +117,7 @@ extension SABRFetcher {
         retryCount: Int,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        guard !isStopped, retryCount < 2, let reloadHandler else {
+        guard !isStopped, retryCount < 4, let reloadHandler else {
             completion(.failure(SABRError.server(
                 "SABR player response refresh retry limit reached or unavailable"
             )))
@@ -222,7 +222,7 @@ extension SABRFetcher {
         }
         AppLog.hls("sabr attestation stayed pending; requesting a fresh token")
         reloadAndRetry(
-            SABRFetcher.attestationRefreshToken,
+            SABRFetcher.adRuleRetryToken,
             request: collector.request,
             retryCount: reloadRetryCount,
             completion: completion

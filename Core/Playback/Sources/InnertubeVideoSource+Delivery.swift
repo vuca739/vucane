@@ -42,6 +42,17 @@ extension InnertubeVideoSource {
                     done(.failure(SABRError.server("missing video identity for player reload")))
                     return
                 }
+                if token == SABRFetcher.adRuleRetryToken {
+                    WebsiteSessionCapture.shared.fetchNextAdRule(videoId: videoId) { result in
+                        switch result {
+                        case .success(let session):
+                            done(.success((request.info, session.poToken.base64EncodedString(), session)))
+                        case .failure(let error):
+                            done(.failure(error))
+                        }
+                    }
+                    return
+                }
                 if token == SABRFetcher.attestationRefreshToken {
                     WebsiteSessionCapture.shared.fetch(videoId: videoId, forceRefresh: true) { result in
                         if case .success(let session) = result {

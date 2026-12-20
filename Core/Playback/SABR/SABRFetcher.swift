@@ -49,6 +49,7 @@ final class SABRFetcher {
     var expectedVideoId: String?
     private var identity: SABRIdentity
     static let attestationRefreshToken = "__opaline_refresh_attestation__"
+    static let adRuleRetryToken = "__opaline_retry_ad_rule__"
 
     /// Guards everything below; requests run concurrently, one per segment,
     /// and audio and video are routinely in flight together.
