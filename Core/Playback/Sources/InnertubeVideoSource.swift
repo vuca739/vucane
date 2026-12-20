@@ -214,6 +214,18 @@ final class InnertubeVideoSource: VideoSource {
         completion: @escaping (Result<PreparedPlayback, Error>) -> Void
     ) {
         releaseDelivery()
+        // A SABR response may expose a progressive URL that AVPlayer cannot
+        // actually open (for example, a TV/SABR-only response). Returning it
+        // as a successful PreparedPlayback prevents the outer playback chain
+        // from trying another Innertube client. Let the chain advance instead.
+        if deliveryFactory.label == "sabr" {
+            AppLog.player(
+                "\(name): SABR generated HLS failed; rejecting this client so the playback chain can try the next source: "
+                    + error.localizedDescription
+            )
+            completion(.failure(error))
+            return
+        }
         if let progressive = info.progressiveURL {
             AppLog.player(
                 "\(name): generated HLS failed; falling back to native progressive AVPlayer"
