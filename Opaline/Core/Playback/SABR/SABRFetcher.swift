@@ -44,10 +44,11 @@ final class SABRFetcher {
     }
 
     private let transport: HTTPTransport
-    let url: URL
+    var url: URL
     var redirectedURL: URL?
-    let ustreamerConfig: Data
-    let identity: SABRIdentity
+    var ustreamerConfig: Data
+    var identity: SABRIdentity
+    var reloadHandler: ((String, @escaping (Result<(URL, Data, SABRIdentity), Error>) -> Void) -> Void)?
 
     /// Guards everything below; requests run concurrently, one per segment,
     /// and audio and video are routinely in flight together.
@@ -71,6 +72,40 @@ final class SABRFetcher {
         self.url = url
         self.ustreamerConfig = ustreamerConfig
         self.identity = identity
+    }
+
+    func reloadSession(
+        token: String,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let handler = reloadHandler else {
+            completion(.failure(SABRError.server("SABR player reload handler unavailable")))
+            return
+        }
+        handler(token) { [weak self] result in
+            guard let self else {
+                completion(.failure(SABRError.stalled))
+                return
+            }
+            switch result {
+            case .failure(let error):
+                completion(.failure(error))
+            case .success(let session):
+                self.lock.lock()
+                self.url = session.0
+                self.redirectedURL = nil
+                self.ustreamerConfig = session.1
+                self.identity = session.2
+                self.lastSegment.removeAll()
+                self.lastRequestedMs.removeAll()
+                self.playbackCookie = nil
+                self.backoffUntil = .distantPast
+                self.requestTimeout = 20
+                self.contextStore.reset()
+                self.lock.unlock()
+                completion(.success(()))
+            }
+        }
     }
 
     func stop() {
@@ -230,7 +265,11 @@ final class SABRFetcher {
         lock.lock()
         let requestURL = redirectedURL ?? url
         lock.unlock()
-        var headers = identity.client.streamHeaders(visitorData: identity.visitorData)
+        lock.lock()
+        let currentIdentity = identity
+        let currentConfig = ustreamerConfig
+        lock.unlock()
+        var headers = currentIdentity.client.streamHeaders(visitorData: currentIdentity.visitorData)
         headers[HTTPHeader.contentType] = "application/x-protobuf"
         return HTTPRequest(
             method: .post,
@@ -238,7 +277,7 @@ final class SABRFetcher {
             url: URL(string: "\(requestURL.absoluteString)&rn=\(state.number)") ?? requestURL,
             headers: headers,
             body: SABRRequest.segment(
-                ustreamerConfig: ustreamerConfig,
+                ustreamerConfig: currentConfig,
                 state: SABRRequest.Fetch(
                     format: request.format,
                     other: request.other,
@@ -248,7 +287,7 @@ final class SABRFetcher {
                     playbackCookie: state.cookie,
                     sabrContexts: state.sabrContexts
                 ),
-                identity: identity
+                identity: currentIdentity
             ),
             // One segment is seconds of media; a request still running after
             // this is one the player gave up on long ago.
