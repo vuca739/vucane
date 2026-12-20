@@ -49,6 +49,8 @@ final class SABRFetcher {
     var expectedVideoId: String?
     /// Called when the server explicitly rejects a captured session's media.
     var sessionFailureHandler: (() -> Void)?
+    /// Reports YouTube's stream-protection state for the captured website session.
+    var streamProtectionStatusHandler: ((Int) -> Void)?
     private var identity: SABRIdentity
     static let attestationRefreshToken = "__opaline_refresh_attestation__"
     static let adRuleRetryToken = "__opaline_retry_ad_rule__"
