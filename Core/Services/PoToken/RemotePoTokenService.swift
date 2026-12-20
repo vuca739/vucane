@@ -37,11 +37,17 @@ final class RemotePoTokenService: PoTokenProvider {
     /// GVS rejected a 50-minute-old token in the field, so cached mints go
     /// stale well before the provider's own multi-hour cache window.
     private static let tokenTTL: TimeInterval = 30 * 60
+    /// Playback is concurrent (queue previews, inline cells and the active
+    /// player), so keep a modest rolling cache rather than one entry per video
+    /// viewed during the app's lifetime.
+    private static let maxCachedTokens = 40
 
     private let transport: HTTPTransport
     private var cache: [String: CachedMint] = [:]
     /// Bindings whose next mint must skip the remote provider's server-side
-    /// cache too — set by `invalidateToken`.
+    /// cache too — set by `invalidateToken`. Keep this until a valid fresh token
+    /// is received, so a transient provider error does not silently reuse the
+    /// token that the stream server just rejected.
     private var bypassProviderCache: Set<String> = []
     /// Callers waiting on a mint that is already on the wire, keyed the same
     /// way as the cache. One binding is one request no matter how many videos
@@ -72,9 +78,8 @@ final class RemotePoTokenService: PoTokenProvider {
             completion(.failure(ProviderError.notConfigured))
             return
         }
-        // Joins an existing mint rather than starting a second one. Checked
-        // before the payload is built: `requestPayload` consumes the
-        // bypass-cache flag, and a waiter must not eat it.
+        // Join an existing mint rather than starting a second one. The owner
+        // builds the request; waiters must not consume the bypass-cache flag.
         guard startMint(key: key, waiter: completion) else {
             AppLog.poToken("mint already in flight for \(key)")
             return
@@ -118,8 +123,13 @@ final class RemotePoTokenService: PoTokenProvider {
             AppLog.poToken("pot request failed: \(error.localizedDescription)")
             finishMint(key: identifier, result: .failure(error))
         case .success(let response):
+            guard (200..<300).contains(response.status) else {
+                AppLog.poToken("pot provider HTTP \(response.status)")
+                finishMint(key: identifier, result: .failure(ProviderError.badResponse))
+                return
+            }
             guard let token = parseToken(response.data), !token.isEmpty else {
-                AppLog.poToken("pot response missing poToken (status \(response.status))")
+                AppLog.poToken("pot response missing or invalid poToken (HTTP \(response.status))")
                 finishMint(key: identifier, result: .failure(ProviderError.badResponse))
                 return
             }
@@ -150,14 +160,13 @@ final class RemotePoTokenService: PoTokenProvider {
     }
 
     /// `bypass_cache` asks the bgutil provider to re-mint instead of serving
-    /// its own cached token (which is what just got rejected); providers that
-    /// predate the flag simply ignore it.
+    /// its own cached value. Providers predating the flag simply ignore it.
     private func requestPayload(identifier: String, client: String) -> [String: Any] {
         lock.lock()
         defer { lock.unlock() }
         let key = "\(client)|\(identifier)"
         var payload: [String: Any] = ["content_binding": identifier, "client": client]
-        if bypassProviderCache.remove(key) != nil {
+        if bypassProviderCache.contains(key) {
             payload["bypass_cache"] = true
         }
         return payload
@@ -176,7 +185,18 @@ final class RemotePoTokenService: PoTokenProvider {
     private func storeToken(_ token: String, for identifier: String) {
         lock.lock()
         defer { lock.unlock() }
-        cache[identifier] = CachedMint(token: token, minted: Date())
+        let now = Date()
+        cache = cache.filter {
+            now.timeIntervalSince($0.value.minted) < Self.tokenTTL
+        }
+        if cache[identifier] == nil, cache.count >= Self.maxCachedTokens,
+           let oldest = cache.min(by: {
+               $0.value.minted < $1.value.minted
+           })?.key {
+            cache.removeValue(forKey: oldest)
+        }
+        cache[identifier] = CachedMint(token: token, minted: now)
+        bypassProviderCache.remove(identifier)
     }
 
     /// Registers a waiter. `true` means this caller owns the mint and must
