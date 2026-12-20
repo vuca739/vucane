@@ -80,12 +80,19 @@ extension SABRFetcher {
                 return
             }
             streamProtectionStatusHandler?(context.websiteSessionID, status)
+            if lifecycle.shouldFailInitialPending {
+                // Morphe rejects a page-bound session that starts pending unless
+                // a positive pre-status backoff already identified session ads.
+                // Retire it now so playback can fall back to another client.
+                AppLog.hls("sabr initial stream protection is pending without session-ad backoff; retiring website session")
+                sessionFailureHandler?(context.websiteSessionID)
+                completion(.failure(SABRError.server(
+                    "website session attestation was pending at stream start"
+                )))
+                return
+            }
             if lifecycle.isInitialPending {
-                // Morphe allows the page to keep playing while its first
-                // attestation is pending. The status can turn OK on a later
-                // response after the page reports its attestation; do not
-                // retire the session just because this first response is pending.
-                AppLog.hls("sabr initial stream protection is pending; waiting for attestation")
+                AppLog.hls("sabr initial stream protection is pending after session-ad backoff")
             }
         }
         if followRedirectIfNeeded(collector, context: context, completion: completion) {
