@@ -79,7 +79,14 @@ extension InnertubeClient {
                 json: json,
                 videoId: request.videoId,
                 client: request.client
-            ) { hitBotCheck = true }
+            ) { responseVisitorData in
+                hitBotCheck = true
+                VisitorIdentityProvider.shared.updateVisitorData(
+                    responseVisitorData,
+                    for: request.client,
+                    authorization: request.token.isEmpty ? nil : request.token
+                )
+            }
         } completion: { result in
             self.completeDirectPlayback(
                 result,
