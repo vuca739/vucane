@@ -78,15 +78,17 @@ extension InnertubeClient {
             Self.parseDirectPlayback(
                 json: json,
                 videoId: request.videoId,
-                client: request.client
-            ) { responseVisitorData in
-                hitBotCheck = true
-                VisitorIdentityProvider.shared.updateVisitorData(
-                    responseVisitorData,
-                    for: request.client,
-                    authorization: request.token.isEmpty ? nil : request.token
-                )
-            }
+                client: request.client,
+                onVisitorData: { responseVisitorData in
+                    VisitorIdentityProvider.shared.updateVisitorData(
+                        responseVisitorData,
+                        for: request.client,
+                        authorization: request.token.isEmpty ? nil : request.token
+                    )
+                },
+                onBotCheck: {
+                    hitBotCheck = true
+                }
         } completion: { result in
             self.completeDirectPlayback(
                 result,
