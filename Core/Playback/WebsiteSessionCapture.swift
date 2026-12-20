@@ -148,7 +148,8 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
 
     private func owns(videoId: String) -> Bool {
         guard isPoolWorker else { return false }
-        if activeVideoID == videoId || queuedWaiters[videoId] != nil {
+        if activeVideoID == videoId || retainedPageVideoID == videoId
+            || queuedWaiters[videoId] != nil {
             return true
         }
         cacheLock.lock()
