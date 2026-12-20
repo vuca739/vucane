@@ -154,8 +154,15 @@ extension VisitorIdentityProvider {
         let changed = cache[key]?.visitorData != value
         cache[key] = CacheEntry(visitorData: value, fetchedAt: Date())
         retryAfter.removeValue(forKey: key)
+        // A late visitor_id endpoint response must not overwrite a newer ID
+        // issued by /player. Complete those waiters with the authoritative
+        // player value and remove the request UUID so its late response is ignored.
+        let callbacks = changed
+            ? (inFlight.removeValue(forKey: key)?.completions ?? [])
+            : []
         persistCacheLocked()
         lock.unlock()
+        callbacks.forEach { $0(value) }
         return changed
     }
 
