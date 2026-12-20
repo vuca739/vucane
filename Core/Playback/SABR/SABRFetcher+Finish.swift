@@ -119,6 +119,12 @@ extension SABRFetcher {
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         guard !isStopped, retryCount < 4, let reloadHandler else {
+            if token == SABRFetcher.adRuleRetryToken {
+                // The MWEB page has exhausted its ad-rule variants (or is
+                // unavailable). Retire its cached session so the next playback
+                // starts from a clean website page instead of looping on it.
+                sessionFailureHandler?()
+            }
             completion(.failure(SABRError.server(
                 "SABR playback-session retry limit reached or unavailable"
             )))
@@ -129,6 +135,11 @@ extension SABRFetcher {
             guard let self, !self.isStopped else { return }
             switch result {
             case .failure(let error):
+                if token == SABRFetcher.adRuleRetryToken {
+                    // No more usable MWEB ad rules: discard the rejected page
+                    // and its cached session before another playback attempt.
+                    self.sessionFailureHandler?()
+                }
                 completion(.failure(error))
             case .success:
                 self.fetch(
