@@ -64,21 +64,28 @@ extension HLSPlaylistLoader {
         source: RangeSource,
         range: ByteRange
     ) -> (Data?, URLResponse?, Error?) -> Void {
-        { [weak self, weak request] data, response, error in
+        // Retain the AVAssetResourceLoadingRequest until URLSession completes.
+        // AVFoundation may otherwise release the delegate callback's request
+        // after shouldWaitForLoadingOfRequestedResource returns.
+        { [weak self] data, response, error in
             guard let self else {
                 return
             }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            AppLog.hls(
+                "range callback id=\(identifier) HTTP=\(status) "
+                    + "bytes=\(data?.count ?? 0) "
+                    + "error=\(error?.localizedDescription ?? "none")"
+            )
             self.loaderQueue.async {
                 // A cancellation removes the ID before cancelling the task.
                 // Its eventual URLSession completion must not finish a request
                 // that AVFoundation has already cancelled.
                 guard self.activeRangeRequests.remove(identifier) != nil else {
+                    AppLog.hls("range callback ignored after cancellation id=\(identifier)")
                     return
                 }
                 self.rangeTasks.removeValue(forKey: identifier)
-                guard let request else {
-                    return
-                }
                 self.finishRangeRequest(
                     request,
                     context: RangeResponseContext(
