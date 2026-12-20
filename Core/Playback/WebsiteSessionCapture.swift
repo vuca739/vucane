@@ -366,6 +366,40 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         try { return ytcfg.get('INNERTUBE_CONTEXT').client.visitorData || ''; }
         catch (_) { return ''; }
       }
+      // Use the first MWEB ad rule tried by Morphe: ask for a normal video
+      // playback context instead of creating a video-ad session.
+      var stringifyOriginal = JSON.stringify;
+      JSON.stringify = function (value) {
+        try {
+          if (value && value.videoId && value.context && value.playbackContext &&
+              value.playbackContext.contentPlaybackContext) {
+            var copy = Object.assign({}, value);
+            copy.playbackContext = Object.assign({}, value.playbackContext);
+            if (!copy.playbackContext.adPlaybackContext) {
+              copy.playbackContext.adPlaybackContext = { pyv: true };
+            }
+            var args = Array.prototype.slice.call(arguments);
+            args[0] = copy;
+            return stringifyOriginal.apply(this, args);
+          }
+        } catch (_) {}
+        return stringifyOriginal.apply(this, arguments);
+      };
+      function isBotGuardDone(url) {
+        return typeof url === 'string' &&
+          (/\\/api\\/jnn\\/v1\\/GenerateIT/.test(url) || /\\/youtubei\\/v1\\/att\\/log/.test(url));
+      }
+      function restartAfterBotGuard() {
+        setTimeout(function () {
+          var id = currentVideo();
+          var p = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
+          if (id && p && p.loadVideoById) {
+            if (p.mute) p.mute();
+            p.loadVideoById(id);
+            if (p.playVideo) p.playVideo();
+          }
+        }, 300);
+      }
       function capture(url, body) {
         asBytes(body).then(function (data) {
           if (data && data.length) bridge.postMessage({
@@ -382,6 +416,12 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
       window.fetch = function (input, init) {
         var url = input instanceof Request ? input.url : String(input);
         if (isBlocked(url)) return Promise.resolve(new Response('', { status: 204 }));
+        if (isBotGuardDone(url)) {
+          return fetchOriginal.apply(this, arguments).then(function (response) {
+            if (response.ok) restartAfterBotGuard();
+            return response;
+          });
+        }
         if (isMedia(url)) {
           var body = init && init.body;
           if (body == null && input instanceof Request) {
@@ -400,6 +440,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
       };
       XMLHttpRequest.prototype.send = function (body) {
         if (isBlocked(this.__opalineURL)) { try { this.abort(); } catch (_) {} return; }
+        if (isBotGuardDone(this.__opalineURL)) {
+          this.addEventListener('load', function () {
+            if (this.status >= 200 && this.status < 300) restartAfterBotGuard();
+          });
+        }
         if (isMedia(this.__opalineURL)) {
           if (body != null) capture(this.__opalineURL, body);
           try { this.abort(); } catch (_) {}
