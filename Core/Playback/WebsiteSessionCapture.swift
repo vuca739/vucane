@@ -414,7 +414,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
             guard let self, self.generation == requestGeneration,
                   self.activeVideoID == videoId else { return }
-            self.finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: false)
+            self.finish(.failure(CaptureError.timedOut), generation: requestGeneration, keepPage: true)
         }
     }
 
