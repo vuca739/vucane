@@ -66,7 +66,32 @@ extension SABRFetcher {
             return
         }
         if let status = collector.streamProtectionStatus {
+            let lifecycle = recordStreamProtectionStatus(
+                status,
+                sessionGeneration: context.sessionGeneration
+            )
+            guard lifecycle.accepted else {
+                fetch(
+                    collector.request,
+                    protectionRetryCount: 0,
+                    reloadRetryCount: context.reloadRetryCount,
+                    completion: completion
+                )
+                return
+            }
             streamProtectionStatusHandler?(context.websiteSessionID, status)
+            if lifecycle.isInitialPending {
+                // Morphe retires a website session when its very first
+                // protection status is pending: its page-bound token was not
+                // accepted at stream start, so retrying segments on that page
+                // cannot make the session trustworthy.
+                AppLog.hls("sabr initial stream protection is pending; retiring website session")
+                sessionFailureHandler?(context.websiteSessionID)
+                completion(.failure(SABRError.server(
+                    "website session attestation was pending at stream start"
+                )))
+                return
+            }
         }
         if followRedirectIfNeeded(collector, context: context, completion: completion) {
             return
