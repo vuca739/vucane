@@ -90,19 +90,42 @@ extension InnertubeVideoSource {
         }
         delivery = stream
         let started = CACurrentMediaTime()
-        stream.prepare(request) { result in
-            let elapsed = (CACurrentMediaTime() - started) * 1_000
-            switch result {
-            case .success:
-                AppLog.player(String(
-                    format: "delivery %@ ready in %.0f ms", stream.label, elapsed
-                ))
-            case .failure(let error):
-                AppLog.player(
-                    "delivery \(stream.label) failed (\(error.localizedDescription))"
-                )
+        let prepareStream = {
+            stream.prepare(request) { result in
+                let elapsed = (CACurrentMediaTime() - started) * 1_000
+                switch result {
+                case .success:
+                    AppLog.player(String(
+                        format: "delivery %@ ready in %.0f ms", stream.label, elapsed
+                    ))
+                case .failure(let error):
+                    AppLog.player(
+                        "delivery \(stream.label) failed (\(error.localizedDescription))"
+                    )
+                }
+                completion(result)
             }
-            completion(result)
+        }
+        if let sabr = stream as? SABRDelivery,
+           let videoId = currentVideoId,
+           sabr.websiteSession == nil {
+            // Morphe waits for the website's video-bound SABR session instead
+            // of starting with a TV session and hoping the web token arrives later.
+            WebsiteSessionCapture.shared.fetch(videoId: videoId) { result in
+                switch result {
+                case .success(let session):
+                    sabr.websiteSession = session
+                    AppLog.player("website session ready before SABR startup")
+                case .failure(let error):
+                    AppLog.player(
+                        "website session unavailable; using existing playback client: "
+                            + error.localizedDescription
+                    )
+                }
+                prepareStream()
+            }
+        } else {
+            prepareStream()
         }
     }
 }
