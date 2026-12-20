@@ -125,6 +125,16 @@ extension InnertubeSession {
         AppLog.innertube("playback identity generation advanced after \(reason)")
     }
 
+    /// Clears only the persisted fallback Visitor ID used when a client-specific
+    /// identity request cannot obtain a value. It deliberately leaves WebKit
+    /// cookies and website-session workers untouched.
+    static func clearFallbackVisitorData(reason: String) {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: UserDefaultsKeys.Innertube.visitorData)
+        defaults.removeObject(forKey: UserDefaultsKeys.Innertube.visitorDataDate)
+        AppLog.innertube("fallback visitor data cleared after \(reason)")
+    }
+
     /// Invalidates the shared page identity and visitor cookies. Per-client
     /// Visitor IDs are a separate cache: callers may preserve them and let the
     /// playback chain replace only the exact identity YouTube rejected.
