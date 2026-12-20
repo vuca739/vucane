@@ -64,7 +64,10 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
     func cachedSession(for videoId: String) -> WebsiteSessionSnapshot? {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        guard let entry = cache[videoId],
+        // A status-3 session needs a new page-bound attestation, not another
+        // playback attempt with the same cached token and stream URL.
+        guard streamProtectionStates[videoId] != 3,
+              let entry = cache[videoId],
               Date().timeIntervalSince(entry.created) < Self.sessionTTL else { return nil }
         return entry.value
     }
