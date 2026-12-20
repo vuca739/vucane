@@ -207,7 +207,10 @@ extension HLSPlaylistLoader {
         }
         switch response.statusCode {
         case 206:
-            guard let value = response.value(forHTTPHeaderField: "Content-Range"),
+            guard let value = response.allHeaderFields.first(where: {
+                ($0.key as? String)?.caseInsensitiveCompare("Content-Range")
+                    == .orderedSame
+            })?.value as? String,
                   let parsed = parseContentRange(value),
                   parsed.start == range.offset,
                   parsed.end == range.end,
