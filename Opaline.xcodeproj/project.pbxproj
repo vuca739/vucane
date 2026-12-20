@@ -46,12 +46,12 @@
 		4940A7312F6AD27A00E6C599 /* Exceptions for "Opaline" folder in "Opaline" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				Info.plist,
-				Opaline,
-				Opaline/Core/Playback/SABR/SABRFetcher.swift,
-				Opaline/Core/Playback/SABR/SABRFetcher+Finish.swift,
-				Opaline/Core/Playback/SABR/SABRSegmentCollector.swift,
-				OpalineOpenIn,
+				"Info.plist",
+				"Opaline",
+				"Opaline/Core/Playback/SABR/SABRFetcher.swift",
+				"Opaline/Core/Playback/SABR/SABRFetcher+Finish.swift",
+				"Opaline/Core/Playback/SABR/SABRSegmentCollector.swift",
+				"OpalineOpenIn",
 			);
 			target = 4940A71E2F6AD27900E6C599 /* Opaline */;
 		};
