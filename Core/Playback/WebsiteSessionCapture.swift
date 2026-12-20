@@ -9,14 +9,21 @@ struct WebsiteSessionSnapshot {
     let poToken: Data
     let visitorData: String?
     let userAgent: String
+    let clientVersion: String
+    let cookieHeader: String?
     let origin: String
     let referer: String
 
     func streamHeaders(for client: PlaybackClient) -> [String: String] {
         var headers = client.streamHeaders(visitorData: visitorData)
         headers["User-Agent"] = userAgent
+        headers["X-YouTube-Client-Name"] = "2"
+        headers["X-YouTube-Client-Version"] = clientVersion
         headers["Origin"] = origin
         headers["Referer"] = referer
+        if let cookieHeader, !cookieHeader.isEmpty {
+            headers["Cookie"] = cookieHeader
+        }
         return headers
     }
 }
@@ -122,6 +129,16 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
         view.customUserAgent = UserAgent.mobileSafari
         view.navigationDelegate = self
+        view.alpha = 0.01
+        view.isUserInteractionEnabled = false
+        if let hostWindow = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .flatMap({ $0.windows })
+            .first(where: { $0.isKeyWindow }) {
+            hostWindow.addSubview(view)
+        } else {
+            AppLog.player("website session: no key window available to attach MWEB page")
+        }
         webView = view
 
         guard var parts = URLComponents(string: Self.origin + "/watch") else {
@@ -170,17 +187,31 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
               poToken.count >= Self.minimumPoTokenBytes else { return }
 
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        components?.queryItems = (components?.queryItems ?? []).filter { $0.name != "rn" }
-        guard let streamURL = components?.url else { return }
-        let session = WebsiteSessionSnapshot(videoId: videoId, streamURL: streamURL,
-            ustreamerConfig: config, clientInfo: clientInfo, poToken: poToken,
-            visitorData: visitor.isEmpty ? nil : visitor, userAgent: userAgent,
-            origin: Self.origin, referer: Self.origin + "/")
-        cacheLock.lock()
-        cache[videoId] = CachedSession(value: session, created: Date())
-        cacheLock.unlock()
-        AppLog.player("website session captured: " + videoId + ", token " + String(poToken.count) + "B, clientInfo " + String(clientInfo.count) + "B")
-        finish(.success(session), generation: generation)
+        let queryItems = (components?.queryItems ?? []).filter { $0.name != "rn" }
+        components?.queryItems = queryItems
+        guard let streamURL = components?.url,
+              let clientVersion = payload["clientVersion"] as? String else { return }
+
+        webView?.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
+            guard let self, self.activeVideoID == videoId else { return }
+            let cookieHeader = cookies
+                .filter {
+                    let domain = $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+                    return domain.hasSuffix("youtube.com") || domain.hasSuffix("googlevideo.com")
+                }
+                .map { $0.name + "=" + $0.value }
+                .joined(separator: "; ")
+            let session = WebsiteSessionSnapshot(videoId: videoId, streamURL: streamURL,
+                ustreamerConfig: config, clientInfo: clientInfo, poToken: poToken,
+                visitorData: visitor.isEmpty ? nil : visitor, userAgent: userAgent,
+                clientVersion: clientVersion, cookieHeader: cookieHeader.isEmpty ? nil : cookieHeader,
+                origin: Self.origin, referer: Self.origin + "/")
+            self.cacheLock.lock()
+            self.cache[videoId] = CachedSession(value: session, created: Date())
+            self.cacheLock.unlock()
+            AppLog.player("website session captured: " + videoId + ", token " + String(poToken.count) + "B, clientInfo " + String(clientInfo.count) + "B")
+            self.finish(.success(session), generation: self.generation)
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -216,6 +247,7 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         webView?.stopLoading()
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: Self.handlerName)
         webView?.navigationDelegate = nil
+        webView?.removeFromSuperview()
         webView = nil
         waiters.forEach { $0(result) }
         processNext()
@@ -271,7 +303,11 @@ final class WebsiteSessionCapture: NSObject, WKScriptMessageHandler, WKNavigatio
         asBytes(body).then(function (data) {
           if (data && data.length) bridge.postMessage({
             videoId: currentVideo(), url: String(url), body: b64(data),
-            visitorData: visitor(), userAgent: navigator.userAgent
+            visitorData: visitor(), userAgent: navigator.userAgent,
+            clientVersion: (function () {
+              try { return ytcfg.get('INNERTUBE_CONTEXT').client.clientVersion || ''; }
+              catch (_) { return ''; }
+            })()
           });
         }).catch(function () {});
       }
