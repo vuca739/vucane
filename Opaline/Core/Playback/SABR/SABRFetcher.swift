@@ -79,7 +79,13 @@ final class SABRFetcher {
         _ request: SABRSegmentRequest,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
-        fetch(request, protectionRetryCount: 0, redirectCount: 0, seekRetryCount: 0, completion: completion)
+        fetch(
+            request,
+            protectionRetryCount: 0,
+            redirectCount: 0,
+            seekRetryCount: 0,
+            completion: completion
+        )
     }
 
     func fetch(
@@ -114,22 +120,22 @@ final class SABRFetcher {
         }
         send(
             request,
-            protectionRetryCount: protectionRetryCount,
-            redirectCount: redirectCount,
-            seekRetryCount: seekRetryCount,
+            context: SABRFinishContext(
+                started: Date(),
+                protectionRetryCount: protectionRetryCount,
+                redirectCount: redirectCount,
+                seekRetryCount: seekRetryCount
+            ),
             completion: completion
         )
     }
 
     private func send(
         _ request: SABRSegmentRequest,
-        protectionRetryCount: Int,
-        redirectCount: Int,
-        seekRetryCount: Int,
+        context: SABRFinishContext,
         completion: @escaping (Result<Data, Error>) -> Void
     ) {
         let collector = SABRSegmentCollector(request: request)
-        let started = Date()
         let request = httpRequest(for: request)
         transport.stream(request, cancellationToken: nil) { [weak self] chunk in
             self?.consume(chunk, with: collector)
@@ -140,12 +146,7 @@ final class SABRFetcher {
             self?.finish(
                 result,
                 collector: collector,
-                context: SABRFinishContext(
-                    started: started,
-                    protectionRetryCount: protectionRetryCount,
-                    redirectCount: redirectCount,
-                    seekRetryCount: seekRetryCount
-                ),
+                context: context,
                 completion: completion
             )
         }
