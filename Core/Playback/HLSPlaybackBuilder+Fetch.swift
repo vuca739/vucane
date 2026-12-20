@@ -101,11 +101,25 @@ extension HLSPlaybackBuilder {
                 logRangeFailure(code: code, request: request, http: http, data: data)
             }
 
+            guard let data, let http else {
+                completion(nil)
+                return
+            }
+            guard Self.acceptedIndexRange(
+                data, response: http, request: request
+            ) else {
+                logRangeFailure(
+                    code: code, request: request, http: http, data: data
+                )
+                completion(nil)
+                return
+            }
+
             // Morphe detects UMP part 44 before the native player sees a
             // successful HTTP response. YouTube can return the SABR error
             // envelope with HTTP 200; treating those bytes as an MP4 SIDX
             // produces a misleading parse failure instead of a source failure.
-            if let data, UMPReader.isSABRErrorResponse(data) {
+            if UMPReader.isSABRErrorResponse(data) {
                 AppLog.hls(
                     "range fetch received UMP SABR error (HTTP \(code)); "
                         + "rejecting this plain-stream source"
@@ -116,5 +130,51 @@ extension HLSPlaybackBuilder {
             completion(data)
         }
         task.resume()
+    }
+
+    /// The SIDX parser assumes the fetched bytes begin exactly at the
+    /// requested index-range offset. Validate that assumption before parsing.
+    private static func acceptedIndexRange(
+        _ data: Data,
+        response: HTTPURLResponse,
+        request: RangeRequest
+    ) -> Bool {
+        let expectedLength = request.end - request.start + 1
+        guard expectedLength > 0,
+              expectedLength <= Int64(Int.max) else {
+            return false
+        }
+        if response.statusCode == 206 {
+            guard let value = response.value(forHTTPHeaderField: "Content-Range") else {
+                return false
+            }
+            let parts = value.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count == 2,
+                  let total = Int64(parts[1]),
+                  total > request.end else {
+                return false
+            }
+            let rangePart = parts[0].trimmingCharacters(in: .whitespaces)
+            guard rangePart.lowercased().hasPrefix("bytes ") else {
+                return false
+            }
+            let values = rangePart.dropFirst(6).split(
+                separator: "-", omittingEmptySubsequences: false
+            )
+            guard values.count == 2,
+                  let start = Int64(values[0]),
+                  let end = Int64(values[1]) else {
+                return false
+            }
+            return start == request.start
+                && end == request.end
+                && Int64(data.count) == expectedLength
+        }
+        // A 200 response is only valid if the request covered the entire
+        // object from byte zero. Never parse a full-object body as an offset
+        // index range.
+        return response.statusCode == 200
+            && request.start == 0
+            && Int64(data.count) == expectedLength
     }
 }
